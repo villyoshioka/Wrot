@@ -58,7 +58,7 @@ const de = {
   "settings.item.tagSuggest.desc": "Zeigt Vorschläge nach der Eingabe von # an.\nBeim Deaktivieren wird der Vorschlagsverlauf gelöscht.",
 
   "settings.item.pinLimit.name": "Maximale Anzahl angepinnter Beiträge",
-  "settings.item.pinLimit.desc": "Gilt jeweils separat für „Anpinnen“ und „Später anpinnen“.\nBeim Reduzieren des Limits werden überzählige Beiträge gelöst.",
+  "settings.item.pinLimit.desc": "Gilt jeweils separat für normale, spätere und wiederkehrende Pins.\nBeim Reduzieren des Limits werden überzählige Beiträge gelöst.",
   "settings.option.pinLimit.1": "1 Beitrag",
   "settings.option.pinLimit.3": "3 Beiträge",
   "settings.option.pinLimit.5": "5 Beiträge",

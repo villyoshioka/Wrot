@@ -60,7 +60,7 @@ const ko = {
     "# 뒤에 입력하면 추천 태그를 표시합니다.\n비활성화하면 저장된 기록도 초기화됩니다.",
 
   "settings.item.pinLimit.name": "상단 고정 최대 개수",
-  "settings.item.pinLimit.desc": "'상단 고정'과 '예약 고정'에 각각 적용됩니다.\n개수를 줄이면 초과된 항목은 고정이 해제됩니다.",
+  "settings.item.pinLimit.desc": "일반, 나중에, 반복 고정에 각각 적용됩니다.\n개수를 줄이면 초과된 항목은 고정이 해제됩니다.",
   "settings.option.pinLimit.1": "1개",
   "settings.option.pinLimit.3": "3개",
   "settings.option.pinLimit.5": "5개",

@@ -59,7 +59,7 @@ const it = {
   "settings.item.tagSuggest.desc": "Digitando «#» compaiono i tag suggeriti. \nDisattivandolo, la cronologia dei tag memorizzati verrà eliminata.",
 
   "settings.item.pinLimit.name": "Limite dei post fissati",
-  "settings.item.pinLimit.desc": "«Fissa in alto» e «Pianifica fissaggio» hanno limiti separati.\nRiducendo il limite, i post in eccesso verranno rimossi.",
+  "settings.item.pinLimit.desc": "Si applica separatamente ai fissaggi normali, pianificati e ricorrenti.\nRiducendo il limite, i post in eccesso verranno rimossi.",
   "settings.option.pinLimit.1": "1 elemento",
   "settings.option.pinLimit.3": "3 elementi",
   "settings.option.pinLimit.5": "5 elementi",

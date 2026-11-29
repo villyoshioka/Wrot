@@ -91,7 +91,8 @@ If you remove all the checkboxes before posting, the post is posted without bein
 It's shown in the pinned area only while you're viewing today's timeline. It isn't shown on other dates' timelines.
 
 - Once the day it was posted has passed, opening that day's timeline shows the post at its original date and time, with a repeat icon at the bottom right.
-- On the day you pin it as recurring, the card shows the post's date and time. After the date changes, it shows 00:00 of that day.
+- If you pin today's post as recurring, the card shows the post's date and time that day. After the date changes, it shows 00:00 of that day.
+- If you pin a post from an earlier day as recurring, the card shows 00:00 from that day on.
 
 ### When the date changes
 
@@ -107,6 +108,11 @@ Once the day it was posted has passed, the checks on the original post can't be 
 - This applies to the original position in the timeline and to the note in Live Preview and Reading view.
 - Choose "Unpin", and they can be pressed again.
 
+### Editing the post
+
+- If you remove all the checkboxes, the Update button can't be pressed. To turn it into a post without checkboxes, choose "Unpin" first.
+- If you edit the post after the day it was posted, the checks on the pinned card stay on the same items. If you rewrite an item's text, that item's check is removed.
+
 ---
 
 ## 4. Keep Pins at the Top While Scrolling
@@ -121,11 +127,10 @@ To keep them in view while you scroll, turn on **"Keep pins at the top"** in the
 
 Choose a limit of **1, 3, or 5 posts** with **"Pin limit"** in the "Advanced" section of the settings.
 
-- **"Pin" and "Pin later" are counted separately.** With a limit of 3, you can have 3 pinned posts and 3 "Pin later" posts, 6 in total.
+- **"Pin", "Pin later" and "Pin as recurring" are counted separately.** With a limit of 3, you can have 3 of each, 9 in total.
 - When you reach the limit, the menu item and the toolbar's clock button can't be pressed, and an alert is shown.
-- Setting the clock button in the post form reserves a slot right away, so the slot can't fill up before you post.
+- Setting the clock button or "Pin as recurring" in the post form reserves a slot right away, so the slot can't fill up before you post.
 - A "Pin later" post keeps counting toward the "Pin later" limit after its date comes and it moves to the top. It doesn't use a regular pin slot.
-- "Pin as recurring" counts toward the regular pin limit. When you reach the limit, it's no longer shown in the post card's menu, and it can't be pressed in the post form's menu.
 - If you lower the limit, the extra posts are unpinned or unscheduled automatically.
 
 ---
@@ -148,8 +153,16 @@ Choose a limit of **1, 3, or 5 posts** with **"Pin limit"** in the "Advanced" se
 ### I can't find "Pin as recurring"
 
 - Check that the post has checkboxes.
-- Check whether you've reached the limit for regular pins.
-- It isn't shown for a post that already has "Pin" or "Pin later" set, or for a post being edited.
+- It isn't shown for a post that already has "Pin" or "Pin later" set.
+
+### I can't choose "Pin as recurring"
+
+- Check whether you've reached the limit for "Pin as recurring".
+- You can't choose it from the menu while that post is being edited. Save or cancel the edit first.
+
+### I can't save an edited post
+
+- A post pinned as recurring can't be saved once all its checkboxes are removed. Keep at least one checkbox, or choose "Unpin" first.
 
 ### I can't choose "Pin later"
 

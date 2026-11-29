@@ -59,7 +59,7 @@ const fr = {
   "settings.item.tagSuggest.desc": "Saisir un # affiche des suggestions. \nDésactiver cette option efface également l'historique mémorisé.",
 
   "settings.item.pinLimit.name": "Limite d'épingles",
-  "settings.item.pinLimit.desc": "« Épingler » et « Épingler plus tard » ont chacun leur propre limite.\nRéduire cette limite désépinglera les éléments excédentaires.",
+  "settings.item.pinLimit.desc": "S’applique séparément aux épinglages normaux, différés et récurrents.\nRéduire cette limite désépinglera les éléments excédentaires.",
   "settings.option.pinLimit.1": "1 élément",
   "settings.option.pinLimit.3": "3 éléments",
   "settings.option.pinLimit.5": "5 éléments",

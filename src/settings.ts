@@ -332,13 +332,15 @@ export class WrotSettingTab extends PluginSettingTab {
         this.plugin.refreshAttachmentDecorations();
       },
 
-      pinLimit: () => {
-        if (settings.pins.length > settings.pinLimit) {
-          settings.pins = settings.pins.slice(0, settings.pinLimit);
-        }
+      pinLimit: async () => {
+        // Plain and repeating pins share the list but not the limit; newest first, each kept apart.
+        const kept = { plain: 0, repeat: 0 };
+        settings.pins = settings.pins.filter((p) => ++kept[p.repeat ? "repeat" : "plain"] <= settings.pinLimit);
         if (settings.scheduledPins.length > settings.pinLimit) {
           settings.scheduledPins = settings.scheduledPins.slice(0, settings.pinLimit);
         }
+        // Pins live in pins.json, which saveSettings does not write.
+        await this.plugin.savePins();
         this.plugin.refreshViews();
       },
 

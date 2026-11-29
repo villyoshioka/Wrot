@@ -60,7 +60,7 @@ const zhCN = {
     "输入 # 后显示标签建议。\n关闭后，已记录的标签历史也会被重置。",
 
   "settings.item.pinLimit.name": "置顶数量上限",
-  "settings.item.pinLimit.desc": "分别对“置顶”和“稍后置顶”生效。\n调低上限时，超出的记录将取消置顶。",
+  "settings.item.pinLimit.desc": "分别对普通、稍后和重复置顶生效。\n调低上限时，超出的记录将取消置顶。",
   "settings.option.pinLimit.1": "1 条",
   "settings.option.pinLimit.3": "3 条",
   "settings.option.pinLimit.5": "5 条",

@@ -1,5 +1,27 @@
 # Release Notes
 
+## 3.7.1 - 2026-11-29
+
+### Updates
+
+- Updated dependencies
+
+### Improvements
+
+- "Pin as recurring" now has its own limit, separate from regular pins
+- Changes made on another device to pins, tag rules and tag suggestions now show without reloading Obsidian
+
+### Bug Fixes
+
+- Fixed being able to save a post pinned as recurring after removing all of its checkboxes while editing
+- Fixed the checks on the pinned card sometimes moving to a different item after editing a post pinned as recurring once the day it was posted had passed
+- Fixed pins removed by lowering the pin limit sometimes coming back
+- Fixed the card's date and time not showing 00:00 on the day a post from an earlier day was pinned as recurring
+- Fixed pin data being left behind after deleting a daily note that contains pinned posts
+- Fixed pinned posts disappearing after renaming or moving a daily note that contains them
+
+---
+
 ## 3.7.0 - 2026-11-27
 
 ### New Features

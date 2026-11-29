@@ -58,7 +58,7 @@ const en = {
   "settings.item.tagSuggest.desc": "Show suggestions when typing after \"#\". \nDisabling this also clears cached tags.",
 
   "settings.item.pinLimit.name": "Pin limit",
-  "settings.item.pinLimit.desc": "\"Pin\" and \"Pin later\" have separate limits.\nLowering this limit unpins any extra posts.",
+  "settings.item.pinLimit.desc": "Applies separately to regular, later and recurring pins.\nLowering this limit unpins any extra posts.",
   "settings.option.pinLimit.1": "1 post",
   "settings.option.pinLimit.3": "3 posts",
   "settings.option.pinLimit.5": "5 posts",

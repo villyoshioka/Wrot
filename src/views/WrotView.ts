@@ -1,7 +1,7 @@
 import { ItemView, WorkspaceLeaf, Notice, TFile, EventRef, debounce, setIcon, Menu, MenuItem, Platform, Scope, MarkdownRenderer } from "obsidian";
 import { VIEW_TYPE_WROT } from "../constants";
 import { blockTimeOf, parseMemos, Memo } from "../utils/memoParser";
-import { appendMemo, deleteMemo, hasCheckbox, setMemoCheckbox, updateMemo, withChecks } from "../utils/memoWriter";
+import { appendMemo, carryChecks, deleteMemo, hasCheckbox, setMemoCheckbox, updateMemo, withChecks } from "../utils/memoWriter";
 import { getOrCreateDailyNote, getDailyNoteFile, dailyNotePathFor, dailyNoteTemplateFile } from "../utils/dailyNote";
 import { headingLocator, waitForTemplater } from "../utils/postHeading";
 import { segmentBlocks, toTildeFences } from "../utils/blockSegmenter";
@@ -212,6 +212,10 @@ export class WrotView extends ItemView {
   private toolbarResizeObserver: ResizeObserver | null = null;
   private scheduleDraftSave = debounce(() => void this.persistDraft(), DRAFT_IDLE_MS, true);
   private currentMenu: Menu | null = null;
+  // Opens the current menu afresh, for menus whose rows depend on the pins; reset by every openMenu.
+  private reopenMenu: (() => void) | null = null;
+  // Switches the open menu's rows in place; false when the rows themselves would change. Reset by every openMenu.
+  private menuUpdater: (() => boolean) | null = null;
   private pendingImage: File | null = null;
   private pendingImageUrl: string | null = null;
   private pendingShrink: Promise<File> | null = null;
@@ -1098,8 +1102,13 @@ export class WrotView extends ItemView {
     formatBtn.addEventListener("mousedown", (e) => e.preventDefault());
     formatBtn.addEventListener("click", () => {
       if (toolbarSuppressed()) return;
+      openFormatMenu();
+    });
+    const openFormatMenu = (): void => {
       const ta = this.composer;
       const hasSelection = ta.selectionStart !== ta.selectionEnd;
+      // Rows whose state follows the pins, switched in place by menuUpdater.
+      const rows: { item: MenuItem; blocked: () => boolean }[] = [];
       this.openComposerMenu(formatBtn, (menu) => {
         let rendered = 0;
         for (const action of this.hiddenActions()) {
@@ -1108,7 +1117,9 @@ export class WrotView extends ItemView {
             item.setTitle(action.title?.() ?? action.label).setIcon(action.icon).onClick(() => action.run());
             if (action.checked?.()) item.setChecked(true);
             const wrapOnly = action.needsSelection || action.pendingMode;
-            if ((wrapOnly && !hasSelection) || action.disabled?.()) item.setDisabled(true);
+            const blocked = () => (wrapOnly && !hasSelection) || action.disabled?.() === true;
+            if (blocked()) item.setDisabled(true);
+            rows.push({ item, blocked });
           });
         }
         // Not a toolbar action: it only means something while the post holds a checkbox.
@@ -1116,16 +1127,17 @@ export class WrotView extends ItemView {
         if (hasCheckbox(ta.value)) {
           rendered++;
           menu.addItem((item) => {
-            const blocked =
+            const blocked = () =>
               this.editingMemo !== null ||
-              (!this.armedRepeat && this.pinClaimCount() >= this.plugin.settings.pinLimit);
+              (!this.armedRepeat && this.pinClaimCount(true) >= this.plugin.settings.pinLimit);
             item.setTitle(t("view.postMenu.repeatPin")).setIcon("repeat").onClick(() => {
-              if (blocked) return;
+              if (blocked()) return;
               this.armedRepeat = !this.armedRepeat;
               if (this.armedRepeat) this.setArmedSchedule(null);
             });
             if (this.armedRepeat) item.setChecked(true);
-            if (blocked) item.setDisabled(true);
+            if (blocked()) item.setDisabled(true);
+            rows.push({ item, blocked });
           });
         }
         if (rendered > 0) menu.addSeparator();
@@ -1143,7 +1155,12 @@ export class WrotView extends ItemView {
           item.setTitle(t("view.formatMenu.settings")).setIcon("settings").onClick(() => this.plugin.openSettings());
         });
       }, -4, true);
-    });
+      this.reopenMenu = openFormatMenu;
+      this.menuUpdater = () => {
+        for (const { item, blocked } of rows) item.setDisabled(blocked());
+        return true;
+      };
+    };
 
     // Capture phase: while arranging, presses are swallowed before the actions' own handlers see them.
     toolbar.addEventListener(
@@ -1425,7 +1442,17 @@ export class WrotView extends ItemView {
   private updateSubmitBtnState(): void {
     if (!this.submitBtnEl) return;
     const hasContent = this.hasTypedText() || this.pendingImage !== null || this.pendingQuote !== null;
-    this.submitBtnEl.toggleClass("wrot-submit-active", hasContent);
+    this.submitBtnEl.toggleClass("wrot-submit-active", hasContent && !this.editDropsRepeatChecks());
+  }
+
+  private repeatPinOf(filePath: string, time: string): PinEntry | undefined {
+    return this.plugin.settings.pins.find((p) => p.repeat && p.file === filePath && p.timestamp === time);
+  }
+
+  /** A post pinned as recurring cannot be saved without a checkbox: the pin would have nothing to repeat. */
+  private editDropsRepeatChecks(): boolean {
+    const target = this.editingMemo;
+    return !!target && !!this.repeatPinOf(target.filePath, target.time) && !hasCheckbox(this.composer.value);
   }
 
   private closeArmedOpener(text: string): string {
@@ -1583,8 +1610,21 @@ export class WrotView extends ItemView {
         bodyText = insertEmbedAboveBottomBlock(bodyText, embed);
       }
 
+      // Past its day, a recurring post's checks live on the pin by line; they follow their items through the edit.
+      const contentOf = async () => parseMemos(await this.app.vault.read(file)).find((m) => m.time === target.time)?.content;
+      const pin = this.repeatPinOf(target.filePath, target.time);
+      const before = pin?.checks?.length ? await contentOf() : undefined;
+
       this.markOwnWrite();
       await updateMemo(this.app, file, target.time, bodyText);
+
+      if (pin?.checks && before !== undefined) {
+        const after = await contentOf();
+        if (after !== undefined) {
+          pin.checks = carryChecks(before, after, pin.checks);
+          await this.plugin.savePins();
+        }
+      }
 
       if (this.plugin.settings.tagSuggestEnabled) {
         const usedTags = extractTagsForHistory(rawText);
@@ -1601,7 +1641,7 @@ export class WrotView extends ItemView {
   }
 
   async submitMemo(): Promise<void> {
-    if (this.toolbarEditing) return;
+    if (this.toolbarEditing || this.editDropsRepeatChecks()) return;
     const typed = this.hasTypedText();
     if (!typed && !this.pendingImage && !this.pendingQuote) return;
     const text = this.activeFormatMode ? this.closeArmedOpener(this.composer.value) : this.composer.value;
@@ -1665,6 +1705,7 @@ export class WrotView extends ItemView {
 
       // No limit check: the armed day already holds its place (scheduledClaimCount).
       if (this.armedSchedule) {
+        this.makeRoom("scheduled");
         settings.scheduledPins = [
           { timestamp: postedTime, file: file.path, from: this.armedSchedule },
           ...settings.scheduledPins,
@@ -1676,6 +1717,7 @@ export class WrotView extends ItemView {
       if (this.armedRepeat) {
         this.armedRepeat = false;
         if (hasCheckbox(bodyText)) {
+          this.makeRoom("repeat");
           settings.pins = [
             { timestamp: postedTime, file: file.path, repeat: true, resetOn: moment().format("YYYY-MM-DD") },
             ...settings.pins,
@@ -1703,6 +1745,26 @@ export class WrotView extends ItemView {
     } catch (e) {
       new Notice(t("view.notice.saveFailed", { error: String(e) }));
     }
+  }
+
+  /** Pins or their limit changed on another device: redrawn, and an open menu showing them opened afresh. */
+  async followSyncedPins(): Promise<void> {
+    await this.refresh();
+    if (!this.currentMenu) return;
+    // A native menu is drawn by the OS and cannot change once shown, so it is opened again instead.
+    if (!this.usesNativeMenus() && this.menuUpdater?.()) return;
+    const reopen = this.reopenMenu;
+    if (!reopen) return;
+    this.currentMenu.hide();
+    reopen();
+  }
+
+  /** Whether menus are drawn by the OS (a desktop app setting). */
+  private usesNativeMenus(): boolean {
+    if (!Platform.isDesktopApp) return false;
+    // Not in the public typings: the vault's app settings, where Obsidian keeps this one.
+    const vault = this.app.vault as unknown as { getConfig?(key: string): unknown };
+    return vault.getConfig?.("nativeMenus") === true;
   }
 
   async refresh(): Promise<void> {
@@ -1905,15 +1967,46 @@ export class WrotView extends ItemView {
     return this.plugin.settings.pins.some((p) => p.repeat && matchesPin(p, memo, filePath));
   }
 
-  /** Pins taken, counting the place a repeat armed on the post being written holds. */
-  private pinClaimCount(): number {
-    return this.plugin.settings.pins.length + (this.armedRepeat ? 1 : 0);
+  /**
+   * Pins taken from one allowance: plain and repeating pins are counted apart, each capped by
+   * pinLimit. A repeat armed on the post being written holds its place.
+   */
+  private pinClaimCount(repeat: boolean): number {
+    const taken = this.plugin.settings.pins.filter((p) => !!p.repeat === repeat && !this.isLeftover(p)).length;
+    return taken + (repeat && this.armedRepeat ? 1 : 0);
+  }
+
+  /**
+   * A pin whose note is missing although the note's folder is here: most likely the note was
+   * deleted outside trashFile (another app, or before 3.7.1). A missing folder is taken as not
+   * synced to this device yet. Leftovers do not take a place, and are removed only by makeRoom.
+   */
+  private isLeftover(pin: PinEntry): boolean {
+    if (this.app.vault.getAbstractFileByPath(pin.file)) return false;
+    const slash = pin.file.lastIndexOf("/");
+    return slash < 0 || this.app.vault.getFolderByPath(pin.file.slice(0, slash)) !== null;
+  }
+
+  /** Before a pin is added: when its kind is full counting leftovers, those leftovers go. */
+  private makeRoom(kind: "plain" | "repeat" | "scheduled"): void {
+    const settings = this.plugin.settings;
+    if (kind === "scheduled") {
+      if (settings.scheduledPins.length >= settings.pinLimit) {
+        settings.scheduledPins = settings.scheduledPins.filter((p) => !this.isLeftover(p));
+      }
+      return;
+    }
+    const ofKind = (p: PinEntry) => !!p.repeat === (kind === "repeat");
+    if (settings.pins.filter(ofKind).length < settings.pinLimit) return;
+    settings.pins = settings.pins.filter((p) => !(ofKind(p) && this.isLeftover(p)));
   }
 
   /** Starts each repeating pin's day afresh on the first render of that day. The note is not touched. */
   private async resetRepeatPins(): Promise<void> {
     const today = moment().format("YYYY-MM-DD");
-    const due = () => this.plugin.settings.pins.filter((p) => p.repeat && p.resetOn !== today);
+    // Only days behind today: a device ahead by time zone or clock has already cleared its
+    // today, and taking that back would send the two clearing each other's checks through sync.
+    const due = () => this.plugin.settings.pins.filter((p) => p.repeat && !(p.resetOn && p.resetOn >= today));
     if (due().length === 0) return;
     // Another device may have cleared today already; its record, once synced, stops a second clear.
     await this.plugin.reloadPins();
@@ -1938,7 +2031,8 @@ export class WrotView extends ItemView {
    * post it was armed for cannot find the allowance gone by the time it is written.
    */
   private scheduledClaimCount(): number {
-    return this.plugin.settings.scheduledPins.length + (this.armedSchedule ? 1 : 0);
+    const taken = this.plugin.settings.scheduledPins.filter((p) => !this.isLeftover(p)).length;
+    return taken + (this.armedSchedule ? 1 : 0);
   }
 
   /** Whether a scheduled pin's day has arrived. Compared by day, never by clock time. */
@@ -1962,12 +2056,14 @@ export class WrotView extends ItemView {
 
   private async addPin(memo: Memo, filePath: string, repeat = false): Promise<void> {
     await this.cleanupOrphanPins();
-    const limit = this.plugin.settings.pinLimit;
-    if (this.pinClaimCount() >= limit) return;
+    if (this.pinClaimCount(repeat) >= this.plugin.settings.pinLimit) return;
     if (this.isPinned(memo, filePath) || this.findScheduledPin(memo, filePath)) return;
+    // A post from an earlier day is already past its own day, so it starts as a renewed day's checklist.
+    const renewed = !moment(memo.time).isSame(moment(), "day");
+    this.makeRoom(repeat ? "repeat" : "plain");
     this.plugin.settings.pins = [
       repeat
-        ? { timestamp: memo.time, file: filePath, repeat, resetOn: moment().format("YYYY-MM-DD") }
+        ? { timestamp: memo.time, file: filePath, repeat, resetOn: moment().format("YYYY-MM-DD"), ...(renewed && { renewed }) }
         : { timestamp: memo.time, file: filePath },
       ...this.plugin.settings.pins,
     ];
@@ -1980,6 +2076,7 @@ export class WrotView extends ItemView {
     const settings = this.plugin.settings;
     if (this.scheduledClaimCount() >= settings.pinLimit) return;
     if (this.isPinned(memo, filePath) || this.findScheduledPin(memo, filePath)) return;
+    this.makeRoom("scheduled");
     settings.scheduledPins = [
       { timestamp: memo.time, file: filePath, from },
       ...settings.scheduledPins,
@@ -2372,10 +2469,21 @@ export class WrotView extends ItemView {
       const pinned = this.isPinned(memo, options.filePath);
       const scheduled = this.findScheduledPin(memo, options.filePath);
       const onBoard = pinned || (scheduled !== undefined && this.isScheduleDue(scheduled));
-      const pinLimit = this.plugin.settings.pinLimit;
       const claimed = pinned || scheduled !== undefined;
-      const limitReached = !claimed && this.pinClaimCount() >= pinLimit;
-      const scheduleLimitReached = !claimed && this.scheduledClaimCount() >= pinLimit;
+      const editingThis = this.isEditingTarget(memo);
+      // Evaluated again while the menu is open (menuUpdater), when pins change on another device.
+      let pinLimit = 0;
+      let limitReached = false;
+      let repeatLimitReached = false;
+      let scheduleLimitReached = false;
+      const evaluateLimits = () => {
+        pinLimit = this.plugin.settings.pinLimit;
+        limitReached = !claimed && this.pinClaimCount(false) >= pinLimit;
+        repeatLimitReached = !claimed && this.pinClaimCount(true) >= pinLimit;
+        scheduleLimitReached = !claimed && this.scheduledClaimCount() >= pinLimit;
+      };
+      evaluateLimits();
+      const limitRows: { item: MenuItem; hint: MenuItem | null; reached: () => boolean }[] = [];
       this.openMenu(menuBtn, (menu) => {
         menu.addItem((item) =>
           item.setTitle(t("view.postMenu.copy")).setIcon("copy").onClick(async () => {
@@ -2431,14 +2539,22 @@ export class WrotView extends ItemView {
           );
         }
         menu.addSeparator();
-        const addLimitHint = () => {
-          menu.addItem((item) => {
-            item.setTitle(t("view.postMenu.pinLimitHint", { limit: pinLimit })).setDisabled(true);
-            const itemDom = (item as { dom?: HTMLElement }).dom;
-            itemDom?.classList.add("wrot-menu-hint", "is-label");
-          });
+        // The hint sits under its row, hidden until full, so an open menu can switch it in place.
+        // A native menu ignores the hiding and is opened again instead, so there it is added only while full.
+        const native = this.usesNativeMenus();
+        const addLimitRow = (row: MenuItem, reached: () => boolean) => {
+          let hint: MenuItem | null = null;
+          if (!editingThis && (!native || reached())) {
+            menu.addItem((item) => {
+              hint = item;
+              item.setTitle(t("view.postMenu.pinLimitHint", { limit: pinLimit })).setDisabled(true);
+              const itemDom = (item as { dom?: HTMLElement }).dom;
+              itemDom?.classList.add("wrot-menu-hint", "is-label");
+              itemDom?.toggle(reached());
+            });
+          }
+          limitRows.push({ item: row, hint, reached });
         };
-        const editingThis = this.isEditingTarget(memo);
         if (onBoard || scheduled) {
           menu.addItem((item) => {
             item.setTitle(t("view.postMenu.unpin")).setIcon("pin-off").onClick(async () => {
@@ -2454,8 +2570,8 @@ export class WrotView extends ItemView {
               await this.addPin(memo, options.filePath);
             });
             if (limitReached || editingThis) item.setDisabled(true);
+            addLimitRow(item, () => limitReached);
           });
-          if (limitReached && !editingThis) addLimitHint();
           menu.addItem((item) => {
             item
               .setTitle(t("view.postMenu.schedulePin"))
@@ -2468,14 +2584,16 @@ export class WrotView extends ItemView {
                 });
               });
             if (scheduleLimitReached || editingThis) item.setDisabled(true);
+            addLimitRow(item, () => scheduleLimitReached);
           });
-          if (scheduleLimitReached && !editingThis) addLimitHint();
-          // Left out rather than disabled: it shares the pin limit, whose hint is shown above.
-          if (!limitReached && !editingThis && hasCheckbox(memo.content)) {
+          if (hasCheckbox(memo.content)) {
             menu.addItem((item) => {
               item.setTitle(t("view.postMenu.repeatPin")).setIcon("repeat").onClick(async () => {
+                if (repeatLimitReached || editingThis) return;
                 await this.addPin(memo, options.filePath, true);
               });
+              if (repeatLimitReached || editingThis) item.setDisabled(true);
+              addLimitRow(item, () => repeatLimitReached);
             });
           }
         }
@@ -2530,6 +2648,21 @@ export class WrotView extends ItemView {
           });
         }
       });
+      // The cards are drawn anew when pins change, so the menu reopens from this card's new button.
+      const cardSelector = `.wrot-card${options.pinned ? ".wrot-card-pinned" : ":not(.wrot-card-pinned)"}.wrot-block-id-wr-${blockTimeOf(memo.time)} .wrot-menu-btn`;
+      this.reopenMenu = () => this.contentEl.querySelector<HTMLElement>(cardSelector)?.click();
+      // Pinned or unpinned meanwhile changes the rows themselves, so that is opened again instead.
+      this.menuUpdater = () => {
+        const nowScheduled = this.findScheduledPin(memo, options.filePath) !== undefined;
+        if (this.isPinned(memo, options.filePath) !== pinned || nowScheduled !== (scheduled !== undefined)) return false;
+        evaluateLimits();
+        for (const { item, hint, reached } of limitRows) {
+          item.setDisabled(reached() || editingThis);
+          hint?.setTitle(t("view.postMenu.pinLimitHint", { limit: pinLimit }));
+          (hint as { dom?: HTMLElement } | null)?.dom?.toggle(reached());
+        }
+        return true;
+      };
     };
 
     menuBtn.addEventListener("click", (e) => {
@@ -2908,6 +3041,8 @@ export class WrotView extends ItemView {
     onHide?: () => void,
     alignRight = false
   ): void {
+    this.reopenMenu = null;
+    this.menuUpdater = null;
     if (this.currentMenu) {
       this.currentMenu.hide();
     }

@@ -26,6 +26,27 @@ export function withChecks(text: string, checked: number[]): string {
   return lines.join("\n");
 }
 
+/**
+ * Moves checked line indices from `before` onto `after`, following each checked item by its
+ * text so an edit that adds or removes lines does not shift the checks. Items whose text
+ * changed are dropped.
+ */
+export function carryChecks(before: string, after: string, checked: number[]): number[] {
+  const itemText = (line: string) => CHECKBOX_RE.exec(line)![3].slice(1).trim();
+  const oldLines = before.split("\n");
+  const newLines = after.split("\n");
+  const free = checkboxLines(newLines);
+  const carried: number[] = [];
+  for (const i of checkboxLines(oldLines)) {
+    if (!checked.includes(i)) continue;
+    const at = free.findIndex((j) => itemText(newLines[j]) === itemText(oldLines[i]));
+    if (at < 0) continue;
+    carried.push(free[at]);
+    free.splice(at, 1);
+  }
+  return carried;
+}
+
 // lineIndex counts lines of the trimmed memo content. Returns false when nothing matched.
 export async function setMemoCheckbox(
   app: App,

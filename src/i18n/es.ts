@@ -58,7 +58,7 @@ const es = {
   "settings.item.tagSuggest.desc": "Muestra sugerencias al escribir después de #. \nAl desactivarlo, se borrarán las etiquetas recordadas.",
 
   "settings.item.pinLimit.name": "Límite de elementos fijados",
-  "settings.item.pinLimit.desc": "«Fijar» y «Fijar más tarde» tienen cada uno su propio límite.\nSi reduces el límite, se desfijarán los elementos sobrantes.",
+  "settings.item.pinLimit.desc": "Se aplica por separado a las fijaciones normales, programadas y recurrentes.\nSi reduces el límite, se desfijarán los elementos sobrantes.",
   "settings.option.pinLimit.1": "1 elemento",
   "settings.option.pinLimit.3": "3 elementos",
   "settings.option.pinLimit.5": "5 elementos",

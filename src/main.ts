@@ -1,4 +1,4 @@
-import { App, Plugin, TFile, WorkspaceLeaf, Notice, normalizePath, MarkdownView } from "obsidian";
+import { App, EventRef, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf, Notice, normalizePath, MarkdownView } from "obsidian";
 import { VIEW_TYPE_WROT } from "./constants";
 import {
   WrotSettings,
@@ -57,9 +57,12 @@ export default class WrotPlugin extends Plugin {
   // unregistered postProcessor (stripping wr decorations) after the plugin is disabled.
   private unloading = false;
   private openingPatched = false;
+  // Saves begun per side file; a re-read that sees one start meanwhile drops what it read.
+  private sideSaves = { pins: 0, rules: 0, tags: 0 };
 
   async onload(): Promise<void> {
     this.patchOpeningBehavior();
+    this.patchTrashFile();
     initI18n();
     await this.loadSettings();
     // Started after layout: reads issued during load queue ahead of Obsidian's own styles.css read in the fs pool and count against startup.
@@ -141,6 +144,8 @@ export default class WrotPlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
         if (file instanceof TFile) this.graphTags.onFileRenamed(file.path, oldPath);
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; a missed move leaves the pin unshown
+        this.movePinsOf(oldPath, file.path, !(file instanceof TFile));
       })
     );
 
@@ -566,9 +571,61 @@ export default class WrotPlugin extends Plugin {
    */
   private async startDeferredWork(): Promise<void> {
     await this.deferredState;
+    const settingTab = new WrotSettingTab(this.app, this);
+
+    // Another device's pins (and pin limit), tag rules and tag history arrive by sync rewriting
+    // their files. Our own saves echo back too, so nothing is redrawn unless what is read
+    // differs from what is held.
+    const pinsPath = this.pluginFilePath(PINS_FILE);
+    const rulesPath = this.pluginFilePath(TAG_RULES_FILE);
+    const tagsPath = this.tagHistoryPath();
+    if (pinsPath) {
+      const followPinsFile = () => {
+        const held = () => JSON.stringify([this.settings.pins, this.settings.scheduledPins]);
+        const before = held();
+        const limitBefore = this.settings.pinLimit;
+        void this.reloadPins().then(() => {
+          const limitChanged = this.settings.pinLimit !== limitBefore;
+          if (limitChanged && settingTab.containerEl.isShown()) settingTab.update();
+          if (limitChanged || held() !== before) this.forEachView((view) => void view.followSyncedPins());
+        });
+      };
+      const followTagRules = () => {
+        void this.reloadTagRules().then((changed) => {
+          if (!changed) return;
+          this.applyTagColorRules();
+          this.refreshAllWrDecorations();
+          this.graphTags.rebuild();
+          if (settingTab.containerEl.isShown()) settingTab.update();
+        });
+      };
+      const followAll = () => {
+        followPinsFile();
+        followTagRules();
+        void this.reloadRecentTags();
+      };
+      const vault = this.app.vault as unknown as {
+        on(name: "raw", cb: (path: string) => void): EventRef;
+      };
+      // On mobile, these files changed by sync raise no signal of their own (seen with iCloud on
+      // iPhone), so they are also re-read when a note changes and when the app comes back.
+      this.registerEvent(
+        vault.on("raw", (path) => {
+          if (path === pinsPath) followPinsFile();
+          else if (path === rulesPath) followTagRules();
+          else if (path === tagsPath) void this.reloadRecentTags();
+          else if (Platform.isMobile && path.endsWith(".md")) followAll();
+        })
+      );
+      if (Platform.isMobile) {
+        this.registerDomEvent(activeDocument, "visibilitychange", () => {
+          if (activeDocument.visibilityState === "visible") followAll();
+        });
+      }
+    }
 
     // Registering evaluates getSettingDefinitions() immediately, so it stays off the load path.
-    this.addSettingTab(new WrotSettingTab(this.app, this));
+    this.addSettingTab(settingTab);
     this.applyTagColorRules();
     if (this.settings.tagColorRulesEnabled && this.settings.tagColorRules.length > 0) {
       this.refreshAllWrDecorations();
@@ -794,6 +851,7 @@ export default class WrotPlugin extends Plugin {
 
   /** Adds tags just used to the suggestion history, once that history has been read. */
   async rememberTags(used: string[]): Promise<void> {
+    this.sideSaves.tags++;
     // Merging into the list before tags.json is read would write over it.
     await this.deferredState;
     this.recentTags = mergeRecentTags(this.recentTags, used);
@@ -801,6 +859,7 @@ export default class WrotPlugin extends Plugin {
   }
 
   async saveRecentTags(): Promise<void> {
+    this.sideSaves.tags++;
     const path = this.tagHistoryPath();
     if (!path) return;
     try {
@@ -834,8 +893,9 @@ export default class WrotPlugin extends Plugin {
     // Copy out before data.json drops the keys: clearing first loses them if the app stops between.
     let migrated = false;
 
-    const pins = pinData as { pins?: unknown; scheduledPins?: unknown } | null;
+    const pins = pinData as { pins?: unknown; scheduledPins?: unknown; pinLimit?: unknown } | null;
     if (pins) {
+      this.adoptPinLimit(pins.pinLimit);
       this.settings.pins = Array.isArray(pins.pins) ? (pins.pins as PinEntry[]) : [];
       this.settings.scheduledPins = Array.isArray(pins.scheduledPins)
         ? (pins.scheduledPins as ScheduledPinEntry[])
@@ -882,11 +942,21 @@ export default class WrotPlugin extends Plugin {
   // Both wait on the read first: writing before it lands would put the empty starting value
   // over whatever the file — or the data.json being migrated from — still holds.
   async savePins(): Promise<void> {
+    this.sideSaves.pins++;
     await this.deferredState;
     await this.writeSideFile(PINS_FILE, {
       pins: this.settings.pins,
       scheduledPins: this.settings.scheduledPins,
+      pinLimit: this.settings.pinLimit,
     });
+  }
+
+  /**
+   * pins.json carries the limit its pins were trimmed to, so another device takes both at once
+   * (data.json keeps the setting too, but syncs apart and is not watched).
+   */
+  private adoptPinLimit(value: unknown): void {
+    if (value === 1 || value === 3 || value === 5) this.settings.pinLimit = value;
   }
 
   /**
@@ -900,18 +970,93 @@ export default class WrotPlugin extends Plugin {
     );
   }
 
+  /** Pins follow their note when it, or a folder holding it, is renamed or moved. */
+  private async movePinsOf(oldPath: string, newPath: string, isFolder: boolean): Promise<void> {
+    await this.deferredState;
+    const moved = (path: string) =>
+      path === oldPath ? newPath : isFolder && path.startsWith(`${oldPath}/`) ? newPath + path.slice(oldPath.length) : null;
+    let changed = false;
+    for (const pin of [...this.settings.pins, ...this.settings.scheduledPins]) {
+      const to = moved(pin.file);
+      if (to === null) continue;
+      pin.file = to;
+      changed = true;
+    }
+    if (!changed) return;
+    await this.savePins();
+    this.refreshViews();
+  }
+
+  /**
+   * A note or folder deleted on this device takes its pins with it. Deletions made here (file
+   * explorer, delete command) go through trashFile; Obsidian Sync and iCloud remove files
+   * underneath it, so a deletion or rename synced in from another device leaves the pins to
+   * the pins.json that device wrote.
+   */
+  private patchTrashFile(): void {
+    const fm = this.app.fileManager;
+    const orig = fm.trashFile.bind(fm);
+    fm.trashFile = async (file: TAbstractFile) => {
+      const path = file.path;
+      const isFolder = !(file instanceof TFile);
+      const result = await orig(file);
+      if (!this.app.vault.getAbstractFileByPath(path)) await this.dropPinsOf(path, isFolder);
+      return result;
+    };
+    this.register(() => {
+      fm.trashFile = orig;
+    });
+  }
+
+  private async dropPinsOf(path: string, isFolder: boolean): Promise<void> {
+    await this.deferredState;
+    const kept = (pin: { file: string }) => pin.file !== path && !(isFolder && pin.file.startsWith(`${path}/`));
+    const before = this.settings.pins.length + this.settings.scheduledPins.length;
+    this.settings.pins = this.settings.pins.filter(kept);
+    this.settings.scheduledPins = this.settings.scheduledPins.filter(kept);
+    if (this.settings.pins.length + this.settings.scheduledPins.length === before) return;
+    await this.savePins();
+    this.refreshViews();
+  }
+
   /** Re-reads pins.json, so a change another device synced in is seen before acting on the pins. */
   async reloadPins(): Promise<void> {
     await this.deferredState;
-    const pins = (await this.readSideFile(PINS_FILE)) as { pins?: unknown; scheduledPins?: unknown } | null;
-    if (!pins) return;
+    const saves = this.sideSaves.pins;
+    const pins = (await this.readSideFile(PINS_FILE)) as { pins?: unknown; scheduledPins?: unknown; pinLimit?: unknown } | null;
+    // A save begun during the read holds newer pins than the file just read.
+    if (!pins || saves !== this.sideSaves.pins) return;
+    this.adoptPinLimit(pins.pinLimit);
     if (Array.isArray(pins.pins)) this.settings.pins = pins.pins as PinEntry[];
     if (Array.isArray(pins.scheduledPins)) this.settings.scheduledPins = pins.scheduledPins as ScheduledPinEntry[];
   }
 
   async saveTagRules(): Promise<void> {
+    this.sideSaves.rules++;
     await this.deferredState;
     await this.writeSideFile(TAG_RULES_FILE, this.settings.tagColorRules);
+  }
+
+  /**
+   * Re-reads tagrules.json. Returns whether the rules changed; unchanged rules are kept as the
+   * same objects, which an open settings tab edits in place.
+   */
+  private async reloadTagRules(): Promise<boolean> {
+    await this.deferredState;
+    const saves = this.sideSaves.rules;
+    const data = await this.readSideFile(TAG_RULES_FILE);
+    if (!Array.isArray(data) || saves !== this.sideSaves.rules) return false;
+    if (JSON.stringify(data) === JSON.stringify(this.settings.tagColorRules)) return false;
+    this.settings.tagColorRules = data as TagColorRule[];
+    return true;
+  }
+
+  private async reloadRecentTags(): Promise<void> {
+    await this.deferredState;
+    const saves = this.sideSaves.tags;
+    const data = await this.readSideFile("tags.json");
+    if (!Array.isArray(data) || saves !== this.sideSaves.tags) return;
+    this.recentTags = data.filter((v): v is string => typeof v === "string");
   }
 
   async saveToolbarLayout(): Promise<void> {

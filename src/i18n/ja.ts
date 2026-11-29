@@ -59,7 +59,7 @@ const ja = {
     "# に続けて入力すると候補を表示します。\nオフにすると、これまでに記録した候補もリセットされます。",
 
   "settings.item.pinLimit.name": "ピン留めの上限",
-  "settings.item.pinLimit.desc": "「ピン留め」と「あとでピン留め」のそれぞれに適用されます。\n上限を下げると、超えた分のピン留めは解除されます。",
+  "settings.item.pinLimit.desc": "通常・あとで・繰り返しのピン留めにそれぞれ適用されます。\n上限を下げると、超えた分のピン留めは解除されます。",
   "settings.option.pinLimit.1": "1 件",
   "settings.option.pinLimit.3": "3 件",
   "settings.option.pinLimit.5": "5 件",

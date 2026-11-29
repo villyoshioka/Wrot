@@ -58,7 +58,7 @@ const pt = {
   "settings.item.tagSuggest.desc": "Exibe sugestões ao digitar após o caractere #. \nSe desativado, o histórico de tags salvas também será limpo.",
 
   "settings.item.pinLimit.name": "Limite de itens fixados",
-  "settings.item.pinLimit.desc": "«Fixar» e «Fixar mais tarde» possuem limites individuais.\nAo reduzir o limite, as postagens excedentes serão desafixadas.",
+  "settings.item.pinLimit.desc": "Aplica-se separadamente às fixações normais, adiadas e recorrentes.\nAo reduzir o limite, as postagens excedentes serão desafixadas.",
   "settings.option.pinLimit.1": "1 item",
   "settings.option.pinLimit.3": "3 itens",
   "settings.option.pinLimit.5": "5 itens",

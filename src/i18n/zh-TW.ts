@@ -60,7 +60,7 @@ const zhTW = {
     "輸入 # 後顯示候選標籤。\n關閉後將清除已記錄的候選。",
 
   "settings.item.pinLimit.name": "置頂上限",
-  "settings.item.pinLimit.desc": "分別套用於「置頂」與「稍後置頂」。\n調低上限時，超出數量的貼文將解除置頂。",
+  "settings.item.pinLimit.desc": "分別套用於一般、稍後與重複置頂。\n調低上限時，超出數量的貼文將解除置頂。",
   "settings.option.pinLimit.1": "1 則",
   "settings.option.pinLimit.3": "3 則",
   "settings.option.pinLimit.5": "5 則",
