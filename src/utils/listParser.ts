@@ -49,12 +49,14 @@ export interface ListLine {
 
 // Indent written with an ideographic space counts too: a Japanese IME puts one there on the
 // space bar, and ignoring it would leave the indent visible but doing nothing.
+// The gap after a marker is required, as in markdown, so "15.5" or "2026.11.30" stays text.
+// An ideographic space counts for the same IME reason; the composer rewrites it to a half-width one.
 const INDENT_RE = /^[ \t\u3000]*/;
-const CHECK_RE = /^- \[([ x])\] (.*)$/;
-const BULLET_RE = /^- (.+)$/;
-const OL_RE = /^(\d+)\.\s?(.+)$/;
-const BULLET_EMPTY_RE = /^- (.*)$/;
-const OL_EMPTY_RE = /^(\d+)\.\s?(.*)$/;
+const CHECK_RE = /^-[ \t\u3000]\[([ x])\][ \t\u3000](.*)$/;
+const BULLET_RE = /^-[ \t\u3000](.+)$/;
+const OL_RE = /^(\d+)\.[ \t\u3000](.+)$/;
+const BULLET_EMPTY_RE = /^-[ \t\u3000](.*)$/;
+const OL_EMPTY_RE = /^(\d+)\.[ \t\u3000](.*)$/;
 
 /**
  * Columns the given leading whitespace occupies.

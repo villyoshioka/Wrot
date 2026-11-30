@@ -9,7 +9,7 @@
 
 import { ListDepthTracker, type ListLine, nestThreshold, parseListLine } from "./listParser";
 import type { ComposerField } from "../editor/composerField";
-import { findBlockRanges } from "./blockSegmenter";
+import { findBlockRanges, toTildeFences } from "./blockSegmenter";
 import { findLinkAt } from "../editor/composerLink";
 import { HIGHLIGHT_EMOJI, decorationInner, highlightColor, inlineTokens } from "./patterns";
 
@@ -51,7 +51,8 @@ export function continueCodeIndentOnEnter(ta: ComposerField): boolean {
 const CODE_FENCE_CLOSE_RE = /^\s*~{3,}\s*$/;
 
 export function insideCodeBlock(val: string, pos: number): boolean {
-  const lines = val.split("\n");
+  // Backtick fences are only rewritten on posting; same length as tildes, so line numbers hold.
+  const lines = toTildeFences(val).split("\n");
   const line = val.slice(0, pos).split("\n").length - 1;
   return findBlockRanges(lines).some(
     (b) =>
@@ -90,7 +91,7 @@ export function insertAtLineStart(ta: ComposerField, prefix: string): void {
     }
   }
   if (!existingPrefix) {
-    const olMatch = lineText.match(/^\d+\.\s?/);
+    const olMatch = lineText.match(/^\d+\.[ \t\u3000]/);
     if (olMatch) existingPrefix = olMatch[0];
   }
 
@@ -118,6 +119,19 @@ export function splitQuoted(line: string): { quote: string; depth: number; rest:
   const quote = QUOTE_PREFIX_RE.exec(line)?.[0] ?? "";
   const rest = line.slice(quote.length);
   return { quote, depth: (quote.match(/>/g) ?? []).length, rest, item: parseListLine(rest, true) };
+}
+
+/** The text without list items that hold only their marker; code and math blocks are left alone. */
+export function dropEmptyListItems(text: string): string {
+  const lines = text.split("\n");
+  // Backtick fences are only rewritten on posting; same length as tildes, so line numbers hold.
+  const blocks = findBlockRanges(toTildeFences(text).split("\n"));
+  return lines
+    .filter((line, i) => {
+      const { item } = splitQuoted(line);
+      return !item || item.content.trim() !== "" || blocks.some((b) => i >= b.startLine && i <= b.endLine);
+    })
+    .join("\n");
 }
 
 /**
@@ -203,8 +217,11 @@ function normalizeRunAroundCaret(ta: ComposerField): void {
       i === caretLine && isPlainSpaces(written) && written.length > depth * INDENT_UNIT.length;
     const indent = midStep ? written : INDENT_UNIT.repeat(depth);
 
-    let rest = body.slice(item.indentLength);
-    if (item.kind === "ol") rest = `${ordinal}.` + rest.slice(item.olMarker.length);
+    const marker =
+      item.kind === "ol" ? `${ordinal}. `
+        : item.kind === "check" ? `- [${item.checked ? "x" : " "}] `
+          : "- ";
+    const rest = marker + body.slice(item.indentLength + item.markerLength);
     const next = quote + indent + rest;
     if (next === lines[i]) continue;
 
@@ -431,7 +448,7 @@ export function lineMarkerState(ta: ComposerField): {
   return {
     isList: line.startsWith("- ") && !/^- \[[ x]\] /.test(line),
     isCheck: /^- \[[ x]\] /.test(line),
-    isOl: /^\d+\.\s?/.test(line),
+    isOl: /^\d+\.[ \t\u3000]/.test(line),
   };
 }
 

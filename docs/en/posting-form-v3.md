@@ -68,6 +68,8 @@ Pressing `Backspace` at the start of an item or quote line (before or after the 
 1. An indented item moves up one level.
 2. At the top level, the marker is shown again. From there you can delete it as plain text.
 
+Note: A list marker that is shown again is still a list item. If you post it with nothing after it, that item is removed. Once you delete the space after the marker too, it's treated as plain text.
+
 ---
 
 ## 4. Typing at the Edge of Formatting
@@ -126,6 +128,12 @@ If you press bold or italic without selecting text, that formatting is applied t
 | `Shift + Enter`                     | Starts a new line without continuing the list                         |
 
 Note: Numbered lists are renumbered automatically when you change levels or add or remove items.
+
+Note: When you type a marker by hand, a space after it makes the line a list. A line with no space after the period, such as "15.5" or "2026.11.30", is treated as plain text.
+
+Note: A full-width space after a marker also makes a list, and it is replaced with a half-width space.
+
+Note: Items with only a marker and nothing after it are removed when you post.
 
 ### Quotes
 

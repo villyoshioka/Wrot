@@ -1,5 +1,14 @@
 # Release Notes
 
+## 3.7.2 - 2026-11-30
+
+### Bug Fixes
+
+- Fixed decimals or dates written at the start of a line being turned into a numbered list
+- Fixed being able to post list items that have only a marker and nothing after it
+
+---
+
 ## 3.7.1 - 2026-11-29
 
 ### Updates

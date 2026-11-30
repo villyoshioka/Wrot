@@ -27,6 +27,7 @@ import {
   insertAtLineStart,
   insertCodeIndent,
   insertFenceBlock,
+  dropEmptyListItems,
   insideDecoration,
   isInsideMarker,
   lineMarkerState,
@@ -1452,7 +1453,11 @@ export class WrotView extends ItemView {
   /** A post pinned as recurring cannot be saved without a checkbox: the pin would have nothing to repeat. */
   private editDropsRepeatChecks(): boolean {
     const target = this.editingMemo;
-    return !!target && !!this.repeatPinOf(target.filePath, target.time) && !hasCheckbox(this.composer.value);
+    return (
+      !!target &&
+      !!this.repeatPinOf(target.filePath, target.time) &&
+      !hasCheckbox(dropEmptyListItems(this.composer.value))
+    );
   }
 
   private closeArmedOpener(text: string): string {
@@ -1475,7 +1480,7 @@ export class WrotView extends ItemView {
   // A bold/italic switched on with nothing typed yet leaves only its opener in the field,
   // which visual mode does not even show; that is not something to post.
   private hasTypedText(): boolean {
-    const text = this.composer.value.trim();
+    const text = dropEmptyListItems(this.composer.value).trim();
     if (!text) return false;
     const opener = this.activeFormatMode === "bold" ? "**" : this.activeFormatMode === "italic" ? "*" : null;
     return text !== opener;
@@ -1644,7 +1649,9 @@ export class WrotView extends ItemView {
     if (this.toolbarEditing || this.editDropsRepeatChecks()) return;
     const typed = this.hasTypedText();
     if (!typed && !this.pendingImage && !this.pendingQuote) return;
-    const text = this.activeFormatMode ? this.closeArmedOpener(this.composer.value) : this.composer.value;
+    const text = dropEmptyListItems(
+      this.activeFormatMode ? this.closeArmedOpener(this.composer.value) : this.composer.value
+    );
     this.activeFormatMode = null;
     const rawText = typed ? padLineTimes(toTildeFences(text.trim().replace(/＃/g, "#"))) : "";
 

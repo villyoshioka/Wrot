@@ -1,7 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
 import { insideCodeBlock, splitQuoted } from "../utils/textareaEditor";
-import { findBlockRanges, toTildeFences } from "../utils/blockSegmenter";
+import { findBlockRanges } from "../utils/blockSegmenter";
 import type { ActiveToken, SuggestItem, SuggestSource } from "../utils/tagSuggest";
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -21,8 +21,7 @@ function lineShortcut(value: string, pos: number): { start: number; text: string
   if (at !== lead && line[at - 1] !== " " && line[at - 1] !== "　") return null;
   // An odd number of backticks before the @ puts it in inline code, closed yet or still being typed.
   if (line.slice(0, at).split("`").length % 2 === 0) return null;
-  // Backtick fences stay as typed until posting; same length as tildes, so pos still holds.
-  if (insideCodeBlock(toTildeFences(value), pos)) return null;
+  if (insideCodeBlock(value, pos)) return null;
   return { start: lineStart + at, text: line.slice(at + 1).normalize("NFKC") };
 }
 

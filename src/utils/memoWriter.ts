@@ -2,7 +2,7 @@ import { App, TFile } from "obsidian";
 import { parseMemos } from "./memoParser";
 import { findBlockRanges } from "./blockSegmenter";
 
-const CHECKBOX_RE = /^((?:>\s?)*[ \t\u3000]*- \[)([ x])(\](?:[ \t].*)?)$/;
+const CHECKBOX_RE = /^((?:>\s?)*[ \t\u3000]*-[ \t\u3000]\[)([ x])(\](?:[ \t\u3000].*)?)$/;
 
 // Code and math blocks are skipped: a "- [x]" written inside one is text, not a checkbox.
 function checkboxLines(lines: string[]): number[] {
@@ -64,7 +64,7 @@ export async function setMemoCheckbox(
     while (leading < body.length && body[leading].trim() === "") leading++;
     const lines = data.split("\n");
     const lineNumber = memo.lineStart + 1 + leading + lineIndex;
-    const match = lines[lineNumber]?.match(/^((?:>\s?)*[ \t\u3000]*- \[)[ x](\] .*)$/);
+    const match = lines[lineNumber]?.match(/^((?:>\s?)*[ \t\u3000]*-[ \t\u3000]\[)[ x](\][ \t\u3000].*)$/);
     if (!match) return data;
     found = true;
     lines[lineNumber] = match[1] + (checked ? "x" : " ") + match[2];
@@ -82,7 +82,7 @@ export async function toggleCheckbox(
     const lines = data.split("\n");
     if (lineNumber < 0 || lineNumber >= lines.length) return data;
     const line = lines[lineNumber];
-    const match = line.match(/^((?:>\s?)*[ \t\u3000]*- \[)([ x])(\] .*)$/);
+    const match = line.match(/^((?:>\s?)*[ \t\u3000]*-[ \t\u3000]\[)([ x])(\][ \t\u3000].*)$/);
     if (!match) return data;
     lines[lineNumber] = match[1] + (match[2] === " " ? "x" : " ") + match[3];
     return lines.join("\n");

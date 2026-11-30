@@ -133,7 +133,7 @@ function applyChecksLock(block: HTMLElement, locked: boolean): void {
 function checkboxStatesOf(memo: Memo): boolean[] {
   return memo.content
     .split("\n")
-    .map((line) => /^(?:>\s?)*[ \t\u3000]*- \[([ x])\] /.exec(line))
+    .map((line) => /^(?:>\s?)*[ \t\u3000]*-[ \t\u3000]\[([ x])\][ \t\u3000]/.exec(line))
     .filter((m): m is RegExpExecArray => m !== null)
     .map((m) => m[1] === "x");
 }
