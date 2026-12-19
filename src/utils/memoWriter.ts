@@ -201,11 +201,17 @@ declare const moment: typeof import("moment");
  * Appends a memo and returns the timestamp it was filed under, which is its identity.
  * `locate` names the line to write after; when it has none the memo goes at the end.
  */
+/** Where a post goes: after line `at`, under a new `heading` line written first when given. */
+export interface PostSlot {
+  at: number;
+  heading?: string;
+}
+
 export async function appendMemo(
   app: App,
   file: TFile,
   content: string,
-  locate?: (lines: string[]) => number | null
+  locate?: (lines: string[]) => PostSlot | null
 ): Promise<string> {
   const time = moment().format("YYYY-MM-DDTHH:mm:ss.SSSZ");
 
@@ -213,12 +219,13 @@ export async function appendMemo(
 
   await app.vault.process(file, (data) => {
     const lines = data.split("\n");
-    const at = locate?.(lines) ?? null;
-    if (at !== null) {
-      const after = lines.slice(at + 1);
+    const slot = locate?.(lines) ?? null;
+    if (slot !== null) {
+      const after = lines.slice(slot.at + 1);
       // One blank line on each side, so deleteMemo taking the one before leaves the rest intact.
       const gap = after.length === 0 || after[0].trim() === "" ? [] : [""];
-      return [...lines.slice(0, at + 1), "", memoBlock, ...gap, ...after].join("\n");
+      const head = slot.heading ? ["", slot.heading] : [];
+      return [...lines.slice(0, slot.at + 1), ...head, "", memoBlock, ...gap, ...after].join("\n");
     }
     if (data.length === 0) return memoBlock;
     const separator = data.endsWith("\n\n")

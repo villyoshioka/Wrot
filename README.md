@@ -55,7 +55,7 @@ Wrot saves each post as a ` ```wr ` code block in the note set by Obsidian's Dai
 
 You can post, edit, and delete from the timeline, or open the note and edit it directly.
 
-If your daily note format is weekly (like `GGGG年WW週`) or monthly (like `YYYY年MM月`), Wrot works as a weekly or monthly log.
+If your daily note format is weekly (like `GGGG-[W]WW`), monthly (like `YYYY-MM`), or yearly (like `YYYY`), Wrot works as a weekly, monthly, or yearly log.
 
 > **Note**: Wrot needs Obsidian's core Daily Notes plugin to be turned on.
 

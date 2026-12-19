@@ -125,11 +125,18 @@ const zhTW = {
   "settings.tagRule.scope.ogp.desc": "關閉後將使用自動設定的顏色。",
   "settings.item.graphTags.name": "整合至 Obsidian 全域標籤",
   "settings.item.graphTags.desc": "納入關聯圖檢視及標籤搜尋（tag:）。\n關閉後，標籤僅在 Wrot 內部生效。",
+  "settings.item.postLinkTarget.name": "點擊貼文連結時的動作",
+  "settings.item.postLinkTarget.desc": "適用於透過貼文選單的「複製連結」複製的連結。",
+  "settings.option.postLinkTarget.timeline": "開啟時間軸",
+  "settings.option.postLinkTarget.note": "開啟每日筆記",
   "settings.tagRule.noIntegration.name": "排除於全域標籤之外",
   "settings.tagRule.noIntegration.desc": "開啟後，此標籤將僅在 Wrot 內部生效。",
   "settings.tagRule.hideTimeline.name": "從時間軸隱藏",
   "settings.tagRule.hideTimeline.desc":
     "開啟後，帶有此標籤的貼文不會顯示在時間軸上。\n每日筆記中仍會保留。",
+  "settings.tagRule.hideHours.name": "隱藏時段",
+  "settings.tagRule.hideHours.desc": "僅在指定時段內隱藏。",
+  "settings.tagRule.hideHours.separator": "–",
   "settings.tagRule.protectDelete.name": "防止誤刪貼文",
   "settings.tagRule.protectDelete.desc":
     "開啟後，包含此標籤的貼文將無法被刪除。",
@@ -175,6 +182,7 @@ const zhTW = {
   "view.postMenu.copyMath": "複製公式",
 
   "view.postMenu.copyCode": "複製程式碼",
+  "view.postMenu.copyLink": "複製連結",
   "view.postMenu.quotePost": "引用貼文",
   "view.postMenu.edit": "編輯",
   "view.postMenu.cancelEdit": "取消編輯",

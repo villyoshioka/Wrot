@@ -104,7 +104,36 @@ Besides the Link button, you can type links to other notes in your Vault by hand
 
 ---
 
-## 5. OGP Previews for Websites
+## 5. Links to Posts
+
+"Copy link" in the post menu copies a link to that post (`[[Note Name#^wr-…]]`).
+
+Paste the link into a note, and opening it from anywhere in Obsidian takes you to that post. Links with link text, such as `[[Note Name#^wr-…|Link Text]]`, work the same way.
+
+To put the link on some text, follow these steps. Even though it links to a Wrot post, use **Add external link**, not **Add link**.
+
+1. Select the text to put the link on
+2. Choose **Insert** → **Add external link** in the right-click menu
+3. Paste the copied link between the ( ) of the `[Link Text]()` that appears
+
+The pasted link is converted automatically to the form Obsidian reads, `[Link Text](Note%20Name#^wr-…)`, so it also counts in backlinks and the graph.
+
+You can choose where it opens with **"When clicking a post link"** in the "Advanced" section of Wrot's settings.
+
+- **Open the timeline**: The default. Goes to the post in the Wrot timeline.
+- **Open the daily note**: Goes to the post in the daily note.
+
+Clicking a quote card always opens the daily note, whatever this setting is.
+
+In these cases, the linked note opens even if "Open the timeline" is selected:
+
+- A tag rule hides the post at the current time
+- The post can't be found, for example because it was deleted
+- The linked note isn't the daily note for the day the post was written
+
+---
+
+## 6. OGP Previews for Websites
 
 An external URL can be shown as a card (an OGP card) with the page's title and thumbnail.
 

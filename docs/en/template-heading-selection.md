@@ -60,7 +60,25 @@ Variables such as `{{date}}` are replaced with the date of the note being posted
 
 ---
 
-## 4. Using Templater
+## 4. Date Headings in Notes That Hold Several Days
+
+If one note holds posts from several days and you select a heading with a date in it, posts are added under the heading for the day you post. If that heading isn't there yet, it's created automatically in date order.
+
+Examples:
+
+- A monthly note (date format `YYYY-MM`) with the template heading `## {{date:MM-DD}}`: if the note has `## 12-10`, posting on December 14 creates `## 12-14` after the 12-10 content. Weekly (`GGGG-[W]WW`) and yearly (`YYYY`) notes work the same way.
+- A note without a year (date format `MM-DD`) with the template heading `## {{date:YYYY}}`: if the note has `## 2025`, posting on the same date in 2026 creates `## 2026` after the 2025 content. The timeline also shows posts from earlier years in the same note.
+
+If the note has no heading for any other day, no heading is created and the post is added at the end of the note.
+
+These headings are not covered:
+
+- Headings with a time (for example, `{{date:MM-DD HH:mm}}`)
+- Headings that read the same for two days in one note (for example, `{{date:DD}}` in a yearly note)
+
+---
+
+## 5. Using Templater
 
 For Templater to replace the variables in your template, turn on **"Trigger Templater on new file creation"** under "File creation" in Templater's settings on each device you use. This setting is saved per device.
 
@@ -71,7 +89,7 @@ With this setting on, when Wrot creates a new daily note for a post, it adds the
 
 ---
 
-## 5. When the Heading or Template Can't Be Found
+## 6. When the Heading or Template Can't Be Found
 
 ### When the Note Has No Such Heading
 
@@ -96,7 +114,7 @@ If the heading you had chosen is removed from the template, the setting also goe
 
 ---
 
-## 6. Timeline Order
+## 7. Timeline Order
 
 The timeline is sorted by post time, newest first, regardless of where posts are in the note.
 
@@ -114,6 +132,7 @@ The timeline is sorted by post time, newest first, regardless of where posts are
 ### Posts aren't added under the heading
 
 - Check that the note you're posting to has the selected heading.
+- When you write a date or year heading by hand, use the template's format (for example, `02-14`, not `2-14`, for `MM-DD`).
 
 ### Note headings still show the variables
 

@@ -1,5 +1,6 @@
 import { App, Events, TFile } from "obsidian";
-import { dailyNoteTitle, expandCoreTemplateVars } from "./dailyNote";
+import { dailyNotePathFor, dailyNoteTitle, expandCoreTemplateVars } from "./dailyNote";
+import type { PostSlot } from "./memoWriter";
 
 declare const moment: typeof import("moment");
 type Moment = ReturnType<typeof moment>;
@@ -125,16 +126,76 @@ function isFindableHeading(heading: string): boolean {
   return fillTemplater(core, today, dailyNoteTitle(today)) !== null || fixedWordsPattern(core) !== null;
 }
 
+/** Index of the last non-blank line in the section opened by heads[k], at this level. */
+function sectionEnd(lines: string[], heads: number[], k: number, level: number): number {
+  let end = lines.length;
+  for (let j = k + 1; j < heads.length; j++) {
+    if (headingLevel(lines[heads[j]]) <= level) {
+      end = heads[j];
+      break;
+    }
+  }
+  let last = end - 1;
+  while (last > heads[k] && lines[last].trim() === "") last--;
+  return last;
+}
+
+// The longest a note can span: a year, leap day included.
+const MAX_SPAN = 366;
+// How many years either way to look in a note shared by the same date of every year.
+const MAX_YEARS = 10;
+
+/**
+ * For a note covering several days (weekly, monthly, yearly, or one date across years) and a
+ * heading that tells them apart, each day's heading text with its offset from `date`, in days
+ * or in years. Null otherwise: a note of one day, a heading that changes within a day (a time
+ * in it), or one two days would share.
+ */
+function dayHeadings(raw: string, date: Moment): Map<string, number> | null {
+  const path = dailyNotePathFor(date);
+  const title = dailyNoteTitle(date);
+  const textAt = (clock: Moment): string | null =>
+    fillTemplater(expandCoreTemplateVars(raw, clock, clock).trim(), clock, title)?.trim() ?? null;
+
+  const start = date.clone().startOf("day");
+  if (textAt(start) !== textAt(date.clone().endOf("day"))) return null;
+
+  const days = new Map<string, number>();
+  for (const step of [-1, 1]) {
+    for (let n = step === 1 ? 0 : -1; Math.abs(n) <= MAX_SPAN; n += step) {
+      const day = start.clone().add(n, "day");
+      if (dailyNotePathFor(day) !== path) break;
+      const text = textAt(day);
+      if (text === null || days.has(text)) return null;
+      days.set(text, n);
+    }
+  }
+  if (days.size > 1) return days;
+
+  for (let y = -MAX_YEARS; y <= MAX_YEARS; y++) {
+    const day = start.clone().add(y, "year");
+    // Not the end of the run: from February 29 most years land on the 28th, another note.
+    if (y === 0 || dailyNotePathFor(day) !== path) continue;
+    const text = textAt(day);
+    if (text === null || days.has(text)) return null;
+    days.set(text, y);
+  }
+  return days.size > 1 ? days : null;
+}
+
 /**
  * Finds the section under the chosen template heading in a note of this date and
- * returns the index of its last non-blank line — the line a post goes after — or
- * null when the heading is not there. Null from this function itself means no
- * heading is set.
+ * returns where a post goes: after its last non-blank line, or null when the heading is
+ * not there. Null from this function itself means no heading is set.
+ *
+ * In a note covering several days, a heading naming the day (or the year) is the day's own:
+ * one missing for this day is written in date order among the other days', and only when
+ * none of them is there does the post fall back like a missing heading.
  */
 export function headingLocator(
   heading: string,
   date: Moment
-): ((lines: string[]) => number | null) | null {
+): ((lines: string[]) => PostSlot | null) | null {
   const hm = heading.trim().match(HEADING_RE);
   if (!hm) return null;
   const level = hm[1].length;
@@ -154,6 +215,31 @@ export function headingLocator(
   }
 
   const pattern = fixedWordsPattern(core);
+  const days = dayHeadings(raw, date);
+
+  if (days) {
+    const today = [...days].find(([, n]) => n === 0)?.[0] ?? "";
+    return (lines) => {
+      const heads = headingLines(lines);
+      let earlier: { n: number; at: number } | null = null;
+      let later: { n: number; line: number } | null = null;
+      for (let k = 0; k < heads.length; k++) {
+        const line = lines[heads[k]];
+        if (headingLevel(line) !== level) continue;
+        const n = days.get(line.match(HEADING_RE)?.[2] ?? "");
+        if (n === undefined) continue;
+        if (n === 0) return { at: sectionEnd(lines, heads, k, level) };
+        if (n < 0 && (!earlier || n > earlier.n)) earlier = { n, at: sectionEnd(lines, heads, k, level) };
+        if (n > 0 && (!later || n < later.n)) later = { n, line: heads[k] };
+      }
+      const newHeading = `${"#".repeat(level)} ${today}`;
+      if (earlier) return { at: earlier.at, heading: newHeading };
+      if (!later) return null;
+      let at = later.line - 1;
+      while (at >= 0 && lines[at].trim() === "") at--;
+      return { at, heading: newHeading };
+    };
+  }
 
   return (lines) => {
     const heads = headingLines(lines);
@@ -162,17 +248,7 @@ export function headingLocator(
       if (headingLevel(line) !== level) continue;
       const text = line.match(HEADING_RE)?.[2] ?? "";
       if (!exact.has(text) && !pattern?.test(text)) continue;
-
-      let end = lines.length;
-      for (let j = k + 1; j < heads.length; j++) {
-        if (headingLevel(lines[heads[j]]) <= level) {
-          end = heads[j];
-          break;
-        }
-      }
-      let last = end - 1;
-      while (last > heads[k] && lines[last].trim() === "") last--;
-      return last;
+      return { at: sectionEnd(lines, heads, k, level) };
     }
     return null;
   };

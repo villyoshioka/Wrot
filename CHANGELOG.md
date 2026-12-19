@@ -1,5 +1,28 @@
 # Release Notes
 
+## 3.8.0 - 2026-12-20
+
+### Updates
+
+- Updated dependencies
+
+### New Features
+
+- Added a way to set the hours when tag rules hide posts from the timeline
+- Added a way to copy a link to a post from the post menu
+- Added a way to jump from a link to a post to that post in the timeline or daily note
+
+### Improvements
+
+- Yearly notes are now supported
+- Template heading selection now supports weekly, monthly, and yearly notes
+
+### Bug Fixes
+
+- Fixed the highlight on "Pin later" in the post menu having the wrong shape on phones
+
+---
+
 ## 3.7.2 - 2026-11-30
 
 ### Bug Fixes

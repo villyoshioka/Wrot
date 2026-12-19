@@ -32,7 +32,36 @@ export interface TagColorRule {
   subColorScope?: SubColorScope;
   noIntegration?: boolean;
   hideFromTimeline?: boolean;
+  // Hours the hiding applies, from hideFrom (0-23) up to hideTo (1-24). Absent means all day;
+  // hideFrom >= hideTo wraps past midnight.
+  hideFrom?: number;
+  hideTo?: number;
   protectFromDelete?: boolean;
+}
+
+/** Whether a rule's hiding hours include `hour`. */
+export function hidesAt(rule: TagColorRule, hour: number): boolean {
+  const from = rule.hideFrom ?? 0;
+  const to = rule.hideTo ?? 24;
+  return from < to ? hour >= from && hour < to : hour >= from || hour < to;
+}
+
+function setHideHours(rule: TagColorRule, from: number, to: number): void {
+  if (from === 0 && to === 24) {
+    delete rule.hideFrom;
+    delete rule.hideTo;
+  } else {
+    rule.hideFrom = from;
+    rule.hideTo = to;
+  }
+}
+
+/** A hiding rule whose hours leave part of the day visible. */
+export function hidesPartOfDay(rule: TagColorRule): boolean {
+  if (rule.hideFromTimeline !== true) return false;
+  const from = rule.hideFrom ?? 0;
+  const to = rule.hideTo ?? 24;
+  return from % 24 !== to % 24;
 }
 
 export interface PinEntry {
@@ -151,6 +180,8 @@ export interface WrotSettings {
   // Metadata-cache injection affects both graph view and native tag: search;
   // the two cannot be separated, hence a single toggle.
   graphTagsEnabled: boolean;
+  // Where a link to a post leads. Quote cards always open the note.
+  postLinkTarget: "timeline" | "note";
   tagColorRulesEnabled: boolean;
   tagColorRules: TagColorRule[];
   followObsidianFontSize: boolean;
@@ -207,6 +238,7 @@ export const DEFAULT_SETTINGS: WrotSettings = {
   checkStrikethrough: false,
   tagSuggestEnabled: true,
   graphTagsEnabled: true,
+  postLinkTarget: "timeline",
   tagColorRulesEnabled: false,
   tagColorRules: [],
   followObsidianFontSize: false,
@@ -268,6 +300,7 @@ interface RuleGroupOptions {
   onScopeChange: (key: keyof SubColorScope, value: boolean) => Promise<void>;
   onNoIntegrationChange: (value: boolean) => Promise<void>;
   onHideFromTimelineChange: (value: boolean) => Promise<void>;
+  onHideHoursChange: (from: number, to: number) => Promise<void>;
   onProtectFromDeleteChange: (value: boolean) => Promise<void>;
   trailing:
     | { kind: "delete"; handler: () => Promise<void> }
@@ -687,6 +720,18 @@ export class WrotSettingTab extends PluginSettingTab {
           control: { type: "toggle", key: "graphTagsEnabled" },
         },
         {
+          name: t("settings.item.postLinkTarget.name"),
+          desc: desc(t("settings.item.postLinkTarget.desc")),
+          control: {
+            type: "dropdown",
+            key: "postLinkTarget",
+            options: {
+              timeline: t("settings.option.postLinkTarget.timeline"),
+              note: t("settings.option.postLinkTarget.note"),
+            },
+          },
+        },
+        {
           name: t("settings.item.ogp.name"),
           desc: desc(t("settings.item.ogp.desc")),
           control: { type: "toggle", key: "enableOgpFetch" },
@@ -1005,6 +1050,8 @@ export class WrotSettingTab extends PluginSettingTab {
               delete rule.subColorScope;
               delete rule.noIntegration;
               delete rule.hideFromTimeline;
+              delete rule.hideFrom;
+              delete rule.hideTo;
               delete rule.protectFromDelete;
               await this.plugin.saveTagRules();
               this.plugin.applyTagColorRules();
@@ -1084,6 +1131,11 @@ export class WrotSettingTab extends PluginSettingTab {
         else delete rule.hideFromTimeline;
         await this.plugin.saveTagRules();
         // Only the timeline is affected; reading view and live preview stay as they are.
+        this.plugin.refreshViews();
+      },
+      onHideHoursChange: async (from, to) => {
+        setHideHours(rule, from, to);
+        await this.plugin.saveTagRules();
         this.plugin.refreshViews();
       },
       onProtectFromDeleteChange: async (v) => {
@@ -1188,6 +1240,10 @@ export class WrotSettingTab extends PluginSettingTab {
         else delete placeholder.hideFromTimeline;
         await promoteIfNeeded();
       },
+      onHideHoursChange: async (from, to) => {
+        setHideHours(placeholder, from, to);
+        await promoteIfNeeded();
+      },
       onProtectFromDeleteChange: async (v) => {
         if (v) placeholder.protectFromDelete = true;
         else delete placeholder.protectFromDelete;
@@ -1210,6 +1266,7 @@ export class WrotSettingTab extends PluginSettingTab {
       onScopeChange,
       onNoIntegrationChange,
       onHideFromTimelineChange,
+      onHideHoursChange,
       onProtectFromDeleteChange,
       trailing,
     } = options;
@@ -1382,8 +1439,54 @@ export class WrotSettingTab extends PluginSettingTab {
         hideToggleEl = tg.toggleEl;
         tg.setValue(initial.hideFromTimeline === true).onChange(async (v) => {
           await onHideFromTimelineChange(v);
+          renderHideHours();
         });
       });
+
+    // Shown only while hiding is on; 0:00 to 23:59 is all day, which is what an unset rule does.
+    const hideHoursContainer = groupEl.createDiv();
+    const hideHoursEls: HTMLElement[] = [];
+    const renderHideHours = () => {
+      hideHoursContainer.empty();
+      hideHoursEls.length = 0;
+      if (initial.hideFromTimeline !== true) return;
+      let from = initial.hideFrom ?? 0;
+      let to = initial.hideTo ?? 24;
+      // Stored as whole hours; an end of h (hidden until h:00) reads as (h-1):59.
+      const fromOptions: Record<string, string> = {};
+      const toOptions: Record<string, string> = {};
+      for (let h = 0; h < 24; h++) {
+        fromOptions[String(h)] = `${h}:00`;
+        toOptions[String(h + 1)] = `${h}:59`;
+      }
+      const setting = new Setting(hideHoursContainer)
+        .setName(t("settings.tagRule.hideHours.name"))
+        .setDesc(desc(t("settings.tagRule.hideHours.desc")))
+        .addDropdown((dd) => {
+          hideHoursEls.push(dd.selectEl);
+          dd.addOptions(fromOptions).setValue(String(from)).onChange(async (v) => {
+            from = Number(v);
+            await onHideHoursChange(from, to);
+          });
+        });
+      if (Platform.isPhone) setting.setClass("wrot-text-input-row");
+      setting.controlEl.createSpan({ text: t("settings.tagRule.hideHours.separator") });
+      setting.addDropdown((dd) => {
+        hideHoursEls.push(dd.selectEl);
+        dd.addOptions(toOptions).setValue(String(to)).onChange(async (v) => {
+          to = Number(v);
+          await onHideHoursChange(from, to);
+        });
+      });
+      setting.addExtraButton((btn) => {
+        hideHoursEls.push(btn.extraSettingsEl);
+        btn.setIcon("reset").onClick(async () => {
+          if (!isUnlocked()) return;
+          await onHideHoursChange(0, 24);
+          renderHideHours();
+        });
+      });
+    };
 
     let protectToggleEl: HTMLElement | null = null;
     if (this.plugin.settings.showPostDelete) {
@@ -1445,6 +1548,7 @@ export class WrotSettingTab extends PluginSettingTab {
       setDisabled(subResetBtnEl, !unlocked);
       setDisabled(noIntegrationToggleEl, !unlocked);
       setDisabled(hideToggleEl, !unlocked);
+      for (const el of hideHoursEls) setDisabled(el, !unlocked);
       setDisabled(protectToggleEl, !unlocked);
       setDisabled(trailingBtnEl, !unlocked);
       for (const el of scopeToggleEls) setDisabled(el, !unlocked);
@@ -1454,6 +1558,7 @@ export class WrotSettingTab extends PluginSettingTab {
     };
 
     renderScope();
+    renderHideHours();
     applyLockState();
   }
 }

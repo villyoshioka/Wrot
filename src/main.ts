@@ -1,4 +1,4 @@
-import { App, EventRef, Platform, Plugin, TAbstractFile, TFile, WorkspaceLeaf, Notice, normalizePath, MarkdownView } from "obsidian";
+import { App, EventRef, Platform, Plugin, TAbstractFile, TFile, Workspace, WorkspaceLeaf, Notice, normalizePath, MarkdownView, PaneType } from "obsidian";
 import { VIEW_TYPE_WROT } from "./constants";
 import {
   WrotSettings,
@@ -12,13 +12,14 @@ import {
   ToolbarSlot,
   DEFAULT_TOOLBAR_LAYOUT,
   resolveToolbarLayout,
+  hidesAt,
 } from "./settings";
 import { WrotView } from "./views/WrotView";
 import { registerWrotPostProcessor } from "./postProcessor";
 import { createWrEditorExtension, tagRulesChanged, vaultFilesChanged } from "./editorExtension";
 import { OGPCache } from "./utils/ogpCache";
 import { GraphTagInjector } from "./utils/graphTags";
-import { reapplyQuoteCardRules } from "./utils/quoteCard";
+import { jumpToPostInNote, reapplyQuoteCardRules } from "./utils/quoteCard";
 import { mergeRecentTags } from "./utils/tagSuggest";
 import { ATTACHMENT_EXT_RE, matchTags, normalizeTag, stripRuleClasses, tagPattern } from "./utils/patterns";
 import { blendColor, codeLightness, darkenColor, readDiagramTheme, readThemeColor, readThemeHighlightColors, validHex } from "./utils/color";
@@ -26,6 +27,9 @@ import { boostSelectors, WrStyleSheet } from "./styles/styleInjector";
 import { buildPaletteCss } from "./styles/paletteCss";
 import { buildTagRuleCss } from "./styles/tagRuleCss";
 import { setMathJaxReadyHandler, upgradeMathFallbacks } from "./utils/mathjax";
+import { POST_LINK_RE, markdownLinkTarget, openingNatively } from "./utils/postLink";
+import { blockTimeOf, parseMemos, type Memo } from "./utils/memoParser";
+import { getDailyNoteFile } from "./utils/dailyNote";
 import { initI18n, t, getActiveLocale, defaultTimestampFormat, defaultHeaderDateFormat } from "./i18n";
 
 declare const moment: typeof import("moment");
@@ -329,6 +333,11 @@ export default class WrotPlugin extends Plugin {
     });
   }
 
+  /** Whether these tags fall under a rule hiding them from the timeline at this hour. */
+  hiddenFromTimeline(memoTags: string[], hour = new Date().getHours()): boolean {
+    return this.matchesRuleFlag(memoTags, (rule) => rule.hideFromTimeline === true && hidesAt(rule, hour));
+  }
+
   /** The wrot-tag-rule-<n> class for the first rule these tags match, if any. */
   ruleClassFor(tags: string[]): string | null {
     const rule = this.findTagColorRule(tags);
@@ -507,20 +516,75 @@ export default class WrotPlugin extends Plugin {
     await this.activateView();
   }
 
-  async activateView(): Promise<void> {
+  async activateView(focusInput = true): Promise<WorkspaceLeaf> {
     const { workspace } = this.app;
     const existing = workspace.getLeavesOfType(VIEW_TYPE_WROT);
-
-    if (existing.length > 0) {
-      await workspace.revealLeaf(existing[0]);
-      this.focusViewInput(existing[0]);
-      return;
+    let leaf = existing[0];
+    if (!leaf) {
+      leaf = this.createLeaf();
+      await leaf.setViewState({ type: VIEW_TYPE_WROT, active: true });
     }
-
-    const leaf = this.createLeaf();
-    await leaf.setViewState({ type: VIEW_TYPE_WROT, active: true });
     await workspace.revealLeaf(leaf);
-    this.focusViewInput(leaf);
+    if (focusInput) this.focusViewInput(leaf);
+    return leaf;
+  }
+
+  /**
+   * Takes over every opening of a post link (`note#^wr-T`): Obsidian alone can't scroll to a post.
+   * openLinkText is where Obsidian routes link clicks from reading view, live preview and
+   * Wrot's own rendering; quote cards pass through via openLinkNatively.
+   */
+  private patchLinkOpening(): void {
+    // Held as a plain property: the original is called with call(), never as a detached method.
+    const workspace = this.app.workspace as unknown as { openLinkText: Workspace["openLinkText"] };
+    const orig = workspace.openLinkText;
+    let active = true;
+    const patched: typeof orig = (linktext, sourcePath, newLeaf, openViewState) => {
+      const m = active && !openingNatively() ? linktext.match(POST_LINK_RE) : null;
+      if (!m) return orig.call(workspace, linktext, sourcePath, newLeaf, openViewState);
+      // Rebuilt from the match: the original text may still be wrapped in [[ ]].
+      const open = (leaf: PaneType | boolean | undefined) =>
+        orig.call(workspace, `${m[1]}#^wr-${m[2]}`, sourcePath, leaf, openViewState);
+      return this.openPostLink(m[1], m[2], sourcePath, newLeaf, open).catch(() => open(newLeaf));
+    };
+    workspace.openLinkText = patched;
+    this.register(() => {
+      // Another plugin may have wrapped ours since; then only switch ours off.
+      if (workspace.openLinkText === patched) workspace.openLinkText = orig;
+      else active = false;
+    });
+  }
+
+  private async openPostLink(
+    linkpath: string,
+    blockTime: string,
+    sourcePath: string,
+    newLeaf: PaneType | boolean | undefined,
+    open: (newLeaf: PaneType | boolean | undefined) => Promise<void>
+  ): Promise<void> {
+    const file = this.app.metadataCache.getFirstLinkpathDest(linkpath, sourcePath);
+    const memo = file
+      ? parseMemos(await this.app.vault.cachedRead(file)).find((m) => blockTimeOf(m.time) === blockTime)
+      : undefined;
+    if (!file || !memo) return open(newLeaf);
+    if (this.settings.postLinkTarget === "timeline" && (await this.showInTimeline(file, memo, blockTime))) return;
+    await jumpToPostInNote(this.app, file, memo, {
+      open,
+      newLeaf,
+      resolveRuleAccent: (ruleClass) => this.getRuleAccentColor(ruleClass),
+    });
+  }
+
+  /** False when the timeline has no way to show the post. */
+  private async showInTimeline(file: TFile, memo: Memo, blockTime: string): Promise<boolean> {
+    const date = moment(blockTime.slice(0, 8), "YYYYMMDD");
+    // The timeline reaches a note only as the one for a date.
+    if (getDailyNoteFile(this.app, date)?.path !== file.path) return false;
+    if (this.hiddenFromTimeline(memo.tags)) return false;
+    const leaf = await this.activateView(false);
+    if (!(leaf.view instanceof WrotView)) return false;
+    await leaf.view.jumpToPost(date, blockTime);
+    return true;
   }
 
   private createLeaf(): WorkspaceLeaf {
@@ -638,6 +702,19 @@ export default class WrotPlugin extends Plugin {
     if (this.settings.toolbarLayout.length > 0) this.updateToolbarLayout();
     if (this.draft) this.forEachView((view) => view.restoreDraft());
     void this.graphTags.start();
+    this.patchLinkOpening();
+    this.registerEvent(this.app.workspace.on("editor-paste", (evt, editor) => {
+      if (evt.defaultPrevented) return;
+      const target = markdownLinkTarget(evt.clipboardData?.getData("text/plain") ?? "");
+      if (!target) return;
+      const from = editor.getCursor("from");
+      const to = editor.getCursor("to");
+      const line = editor.getLine(from.line);
+      // Only between the parentheses of a markdown link, as "Insert Markdown link" leaves them.
+      if (from.line !== to.line || !line.slice(0, from.ch).endsWith("](") || !line.slice(to.ch).startsWith(")")) return;
+      evt.preventDefault();
+      editor.replaceSelection(target);
+    }));
     if (!this.openingPatched && this.wantsOpenOnStartup()) {
       this.openAfterStartup();
     }

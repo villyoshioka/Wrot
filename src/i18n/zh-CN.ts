@@ -125,11 +125,18 @@ const zhCN = {
   "settings.tagRule.scope.ogp.desc": "关闭后，使用自动设置的颜色。",
   "settings.item.graphTags.name": "Obsidian 标签整合",
   "settings.item.graphTags.desc": "纳入关系图谱及标签搜索（tag:）。\n关闭后，标签仅在 Wrot 内部生效。",
+  "settings.item.postLinkTarget.name": "点击记录链接时的操作",
+  "settings.item.postLinkTarget.desc": "适用于通过记录菜单中的“复制链接”复制的链接。",
+  "settings.option.postLinkTarget.timeline": "打开时间轴",
+  "settings.option.postLinkTarget.note": "打开日记",
   "settings.tagRule.noIntegration.name": "排除标签整合",
   "settings.tagRule.noIntegration.desc": "开启后，该标签仅在 Wrot 内部生效。",
   "settings.tagRule.hideTimeline.name": "在时间轴中隐藏",
   "settings.tagRule.hideTimeline.desc":
     "开启后，含有该标签的记录不会显示在时间轴中。\n日记中仍会保存。",
+  "settings.tagRule.hideHours.name": "隐藏时段",
+  "settings.tagRule.hideHours.desc": "仅在指定时段内隐藏。",
+  "settings.tagRule.hideHours.separator": "–",
   "settings.tagRule.protectDelete.name": "防误删保护",
   "settings.tagRule.protectDelete.desc":
     "开启后，含有该标签的记录将无法删除。",
@@ -175,6 +182,7 @@ const zhCN = {
   "view.postMenu.copyMath": "复制公式",
 
   "view.postMenu.copyCode": "复制代码",
+  "view.postMenu.copyLink": "复制链接",
   "view.postMenu.quotePost": "引用此条",
   "view.postMenu.edit": "编辑",
   "view.postMenu.cancelEdit": "放弃编辑",

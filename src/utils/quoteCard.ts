@@ -1,10 +1,11 @@
-import { App, TFile, Platform, MarkdownView, setIcon } from "obsidian";
+import { App, TFile, Platform, MarkdownView, PaneType, setIcon } from "obsidian";
 import { blockTimeOf, parseMemos, type Memo } from "./memoParser";
 import { ruleClassOf, stripRuleClasses } from "./patterns";
 import { hexRgba } from "./color";
 import { renderTextWithTagsAndUrls } from "./urlRenderer";
 import { ListDepthTracker, parseListLine } from "./listParser";
 import { t } from "../i18n";
+import { openLinkNatively } from "./postLink";
 
 declare const moment: typeof import("moment");
 
@@ -56,9 +57,9 @@ export function refreshQuoteCardsForFile(
   resolveRuleClass?: (content: string) => string | null,
   resolveRuleAccent?: (ruleClass: string) => string | null
 ): void {
-  const baseName = file.basename;
+  const name = CSS.escape(file.basename);
   const cards = activeDocument.querySelectorAll<HTMLElement>(
-    `.wrot-quote-card[data-quote-file="${CSS.escape(baseName)}"]`
+    `.wrot-quote-card[data-quote-file="${name}"], .wrot-quote-card[data-quote-file$="/${name}"]`
   );
   cards.forEach((card) => {
     const slot = card.parentElement;
@@ -771,6 +772,22 @@ function scrollElementIntoCenter(el: HTMLElement): void {
   window.requestAnimationFrame(apply);
 }
 
+/** Centers a timeline card and flashes it, tinted by its tag rule's accent. */
+export function flashTimelineCard(el: HTMLElement, resolveRuleAccent: (ruleClass: string) => string | null): void {
+  scrollElementIntoCenter(el);
+  const ruleClass = ruleClassOf(el);
+  const accent = ruleClass ? resolveRuleAccent(ruleClass) : null;
+  if (accent) el.style.setProperty("--wrot-flash-color", hexRgba(accent, 0.22));
+  else el.style.removeProperty("--wrot-flash-color");
+  el.classList.remove("wrot-quote-jump-flash");
+  void el.offsetWidth;
+  el.classList.add("wrot-quote-jump-flash");
+  window.setTimeout(() => {
+    el.classList.remove("wrot-quote-jump-flash");
+    el.style.removeProperty("--wrot-flash-color");
+  }, 1600);
+}
+
 function collectFlashTargets(blockId: string): HTMLElement[] {
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- assertion needed for cross-version Obsidian typings
   const all = Array.from(
@@ -794,6 +811,57 @@ function collectFlashTargets(blockId: string): HTMLElement[] {
     return all.filter((el) => !el.classList.contains("wrot-card"));
   }
   return all;
+}
+
+/** Opens the note holding the post, then scrolls to the post and flashes it. */
+export async function jumpToPostInNote(
+  app: App,
+  file: TFile,
+  memo: Memo,
+  options: {
+    open: (newLeaf: PaneType | boolean) => Promise<void>;
+    resolveRuleAccent?: (ruleClass: string) => string | null;
+    // Set when the click itself asked for a new tab, split or window.
+    newLeaf?: PaneType | boolean;
+  }
+): Promise<void> {
+  const blockId = `wr-${blockTimeOf(memo.time)}`;
+  const activeView = app.workspace.getActiveViewOfType(MarkdownView);
+  const isSameFile = activeView?.file?.path === file.path;
+  // Unified jump for same-file / cross-file / timeline origins: open via openLinkText if
+  // needed, then applyScroll — openLinkText alone can no-op when the file is already open.
+  let targetView: MarkdownView | null = activeView;
+  if (!isSameFile || options.newLeaf) {
+    const recent = app.workspace.getMostRecentLeaf();
+    const useRecent = !activeView && recent && recent.view instanceof MarkdownView;
+    if (useRecent && recent) {
+      app.workspace.setActiveLeaf(recent, { focus: true });
+    }
+    const openInNew = !activeView && !useRecent;
+    await options.open(options.newLeaf || openInNew);
+    targetView = app.workspace.getActiveViewOfType(MarkdownView);
+    // Opened in a background tab: the view in front is another note, not one to scroll.
+    if (targetView && targetView.file?.path !== file.path) return;
+  }
+  // Decide before any scrolling whether the target is already fully on screen;
+  // if so, skip both the line-based scroll and the later centering (no view hop).
+  let alreadyVisible = false;
+  if (targetView) {
+    const container = targetView.containerEl;
+    const mounted = collectFlashTargets(blockId).find(
+      (el) => el.offsetParent !== null && container.contains(el)
+    );
+    alreadyVisible = !!mounted && isFullyVisibleInScroller(mounted);
+    if (!alreadyVisible) {
+      // applyScroll only lands the line near the top; flashJumpTarget re-centers later
+      // using real DOM coordinates.
+      const mode = (targetView as { currentMode?: { applyScroll?: (line: number) => void } }).currentMode;
+      if (mode && typeof mode.applyScroll === "function") {
+        mode.applyScroll(memo.lineStart);
+      }
+    }
+  }
+  flashJumpTarget(blockId, app, options.resolveRuleAccent, targetView, alreadyVisible);
 }
 
 export function renderQuoteCard(
@@ -842,42 +910,11 @@ export function renderQuoteCard(
     e.stopPropagation();
     const memoReady = CARD_MEMO.get(card);
     if (!memoReady) return;
-    const activeView = app.workspace.getActiveViewOfType(MarkdownView);
-    const activeFilePath = activeView?.file?.path;
-    const isSameFile = !!activeFilePath && activeFilePath === file.path;
-    // Unified jump for same-file / cross-file / timeline origins: open via openLinkText if
-    // needed, then applyScroll — openLinkText alone can no-op when the file is already open.
-    let targetView: MarkdownView | null = activeView;
-    if (!isSameFile) {
-      const recent = app.workspace.getMostRecentLeaf();
-      const useRecent = !activeView && recent && recent.view instanceof MarkdownView;
-      if (useRecent && recent) {
-        app.workspace.setActiveLeaf(recent, { focus: true });
-      }
-      const openInNew = !activeView && !useRecent;
-      await app.workspace.openLinkText(`${fileName}#^${blockId}`, currentFilePath, openInNew);
-      targetView = app.workspace.getActiveViewOfType(MarkdownView);
-    }
-    // Decide before any scrolling whether the target is already fully on screen;
-    // if so, skip both the line-based scroll and the later centering (no view hop).
-    let alreadyVisible = false;
-    if (targetView) {
-      const container = targetView.containerEl;
-      const mounted = collectFlashTargets(blockId).find(
-        (el) => el.offsetParent !== null && container.contains(el)
-      );
-      alreadyVisible = !!mounted && isFullyVisibleInScroller(mounted);
-      if (!alreadyVisible) {
-        // applyScroll only lands the line near the top; flashJumpTarget re-centers later
-        // using real DOM coordinates.
-        const targetLine = memoReady.lineStart;
-        const mode = (targetView as { currentMode?: { applyScroll?: (line: number) => void } }).currentMode;
-        if (mode && typeof mode.applyScroll === "function") {
-          mode.applyScroll(targetLine);
-        }
-      }
-    }
-    flashJumpTarget(blockId, app, resolveRuleAccent, targetView, alreadyVisible);
+    // Quote cards always open the note; where other post links lead is a setting.
+    await jumpToPostInNote(app, file, memoReady, {
+      open: (newLeaf) => openLinkNatively(app, `${fileName}#^${blockId}`, currentFilePath, newLeaf),
+      resolveRuleAccent,
+    });
   })());
 
   const setupClick = (memo: Memo) => {

@@ -66,6 +66,16 @@ Turn on **"Hide from timeline"** in a rule to hide posts with that tag from the 
 - They're shown as usual in Live Preview and Reading view.
 - Pinned posts are an exception. They stay pinned at the top of the timeline even if they have a hidden tag.
 - Colors are decided by the rule for the tag written first in the post, but **hiding checks every tag**. If a post has even one hidden tag, it's hidden from the timeline.
+- Posts with a hidden tag don't have "Copy link" in the post menu.
+
+### Hidden Hours
+
+When "Hide from timeline" is on, **"Hidden hours"** appears below it, where you can set the hours.
+
+- Posts are hidden from the timeline only during the set hours, and shown at other times.
+- The hours are checked against the current time. Even with the timeline open, posts are hidden or shown when the start or end time comes.
+- If the start is later than the end (for example, `22:00–5:59`), the hours run past midnight.
+- The default is `0:00–23:59`, which hides posts all day. The reset button on the right returns the hours to this default.
 
 ---
 
@@ -131,6 +141,7 @@ Tag rule colors are used everywhere posts are shown:
 ### A post disappeared from the timeline
 
 - Check whether "Hide from timeline" is on in the rule for one of its tags.
+- If the post comes and goes depending on the time of day, check the rule's "Hidden hours".
 - The post hasn't been deleted. You can find it by opening the daily note.
 
 ### I can't edit a rule

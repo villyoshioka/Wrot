@@ -125,11 +125,18 @@ const ko = {
   "settings.tagRule.scope.ogp.desc": "비활성화하면 자동 색상으로 표시됩니다.",
   "settings.item.graphTags.name": "Obsidian 본문 태그로 등록",
   "settings.item.graphTags.desc": "그래프 뷰나 태그 검색(tag:)에 포함시킵니다.\n비활성화하면 Wrot 내부에서만 태그로 작동합니다.",
+  "settings.item.postLinkTarget.name": "게시물 링크를 눌렀을 때의 동작",
+  "settings.item.postLinkTarget.desc": "게시물 메뉴의 '링크 복사'로 복사한 링크에 적용됩니다.",
+  "settings.option.postLinkTarget.timeline": "타임라인 열기",
+  "settings.option.postLinkTarget.note": "데일리 노트 열기",
   "settings.tagRule.noIntegration.name": "Obsidian 본문 태그에서 제외",
   "settings.tagRule.noIntegration.desc": "활성화하면 이 태그는 Wrot 내부에서만 작동합니다.",
   "settings.tagRule.hideTimeline.name": "타임라인에서 숨기기",
   "settings.tagRule.hideTimeline.desc":
     "활성화하면 이 태그가 달린 게시물은 타임라인에 표시되지 않습니다.\n(데일리 노트에는 그대로 기록됩니다)",
+  "settings.tagRule.hideHours.name": "숨길 시간대",
+  "settings.tagRule.hideHours.desc": "지정한 시간대에만 숨겨집니다.",
+  "settings.tagRule.hideHours.separator": "~",
   "settings.tagRule.protectDelete.name": "삭제 방지",
   "settings.tagRule.protectDelete.desc":
     "활성화하면 이 태그가 달린 게시물은 삭제할 수 없습니다.",
@@ -175,6 +182,7 @@ const ko = {
   "view.postMenu.copyMath": "수식 복사",
 
   "view.postMenu.copyCode": "코드 복사",
+  "view.postMenu.copyLink": "링크 복사",
   "view.postMenu.quotePost": "게시물 인용",
   "view.postMenu.edit": "편집",
   "view.postMenu.cancelEdit": "편집 취소",

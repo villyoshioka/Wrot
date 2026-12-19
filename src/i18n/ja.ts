@@ -124,11 +124,18 @@ const ja = {
   "settings.tagRule.scope.ogp.desc": "オフにすると、自動で設定した色になります。",
   "settings.item.graphTags.name": "タグの本体統合",
   "settings.item.graphTags.desc": "グラフビューやタグ検索（tag:）の対象に含めます。\nオフにすると、Wrot内でのみ有効なタグになります。",
+  "settings.item.postLinkTarget.name": "投稿リンクを押したときの動作",
+  "settings.item.postLinkTarget.desc": "投稿メニューの「リンクをコピー」でコピーしたリンクが対象です。",
+  "settings.option.postLinkTarget.timeline": "タイムラインを開く",
+  "settings.option.postLinkTarget.note": "デイリーノートを開く",
   "settings.tagRule.noIntegration.name": "本体統合から除外",
   "settings.tagRule.noIntegration.desc": "オンにすると、このタグはWrot内でのみ有効になります。",
   "settings.tagRule.hideTimeline.name": "タイムラインに非表示",
   "settings.tagRule.hideTimeline.desc":
     "オンにすると、このタグを含む投稿がタイムラインに表示されなくなります。\nデイリーノートには保存されます。",
+  "settings.tagRule.hideHours.name": "非表示にする時間帯",
+  "settings.tagRule.hideHours.desc": "指定した時間帯のみ非表示になります。",
+  "settings.tagRule.hideHours.separator": "〜",
   "settings.tagRule.protectDelete.name": "削除ボタンを無効にする",
   "settings.tagRule.protectDelete.desc":
     "オンにすると、このタグを含む投稿は削除できなくなります。",
@@ -175,6 +182,7 @@ const ja = {
   "view.postMenu.copyMath": "数式をコピー",
 
   "view.postMenu.copyCode": "コードをコピー",
+  "view.postMenu.copyLink": "リンクをコピー",
   "view.postMenu.quotePost": "投稿を引用",
   "view.postMenu.edit": "編集",
   "view.postMenu.cancelEdit": "編集をキャンセル",

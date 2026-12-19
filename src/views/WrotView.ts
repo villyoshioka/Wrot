@@ -6,7 +6,7 @@ import { getOrCreateDailyNote, getDailyNoteFile, dailyNotePathFor, dailyNoteTemp
 import { headingLocator, waitForTemplater } from "../utils/postHeading";
 import { segmentBlocks, toTildeFences } from "../utils/blockSegmenter";
 import { QUOTE_LINK_RE, renderTextWithTagsAndUrls, renderUrlPreviews } from "../utils/urlRenderer";
-import { invalidateMemoCache, renderQuoteCard } from "../utils/quoteCard";
+import { flashTimelineCard, invalidateMemoCache, renderQuoteCard } from "../utils/quoteCard";
 import { ensureBlockIdOnFence } from "../utils/memoWriter";
 import { isImageFile, saveImageToVault, buildEmbedLink, shrinkImage } from "../utils/imageAttachment";
 import { openCalendarPopover, CalendarPopoverHandle } from "../utils/calendarPopover";
@@ -43,7 +43,7 @@ import {
 } from "../utils/textareaEditor";
 import type WrotPlugin from "../main";
 import type { PinEntry, ScheduledPinEntry, ToolbarSlot } from "../settings";
-import { resolveToolbarLayout } from "../settings";
+import { hidesAt, hidesPartOfDay, resolveToolbarLayout } from "../settings";
 import { t } from "../i18n";
 
 declare const moment: typeof import("moment");
@@ -175,6 +175,12 @@ export class WrotView extends ItemView {
   private currentDate: ReturnType<typeof moment>;
   private anchoredToToday: boolean = true;
   private lastRenderedDay: string | null = null;
+  private shownDate: string | null = null;
+  // Which part-day hiding rules were in their hours at the last render, and the timer for the next change.
+  private lastHideState = "";
+  private hideTimer: number | null = null;
+  // Block T of a post to bring into view once the next render lands.
+  private pendingJump: string | null = null;
   private listContainer!: HTMLElement;
   private pinnedContainer: HTMLElement | null = null;
   private dateLabel!: HTMLElement;
@@ -350,6 +356,8 @@ export class WrotView extends ItemView {
     this.closeCalendarPopover();
     this.datePopover?.close();
     this.requestRefresh.cancel();
+    if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
+    this.hideTimer = null;
     if (this.toolbarResizeObserver) {
       this.toolbarResizeObserver.disconnect();
       this.toolbarResizeObserver = null;
@@ -458,13 +466,54 @@ export class WrotView extends ItemView {
     if (this.editingMemo || this.schedulingTime || this.schedulePopover) return;
     const now = moment();
     const rollTo = this.anchoredToToday && !this.currentDate.isSame(now, "day");
-    if (!rollTo && this.lastRenderedDay === now.format("YYYY-MM-DD")) return;
+    if (!rollTo && this.lastRenderedDay === now.format("YYYY-MM-DD") && this.lastHideState === this.hideState()) return;
     if (rollTo) this.currentDate = now;
     await this.refresh();
   }
 
   focusInput(): void {
     this.composer?.focus();
+  }
+
+  private hideState(): string {
+    const hour = new Date().getHours();
+    return this.plugin.settings.tagColorRules
+      .filter(hidesPartOfDay)
+      .map((rule) => (hidesAt(rule, hour) ? "1" : "0"))
+      .join("");
+  }
+
+  /** Wakes the view at the next hour a part-day hiding rule starts or stops. */
+  private armHideTimer(): void {
+    if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
+    this.hideTimer = null;
+    const hours = new Set<number>();
+    for (const rule of this.plugin.settings.tagColorRules) {
+      if (!hidesPartOfDay(rule)) continue;
+      hours.add((rule.hideFrom ?? 0) % 24);
+      hours.add((rule.hideTo ?? 24) % 24);
+    }
+    if (hours.size === 0) return;
+    const now = moment();
+    let wait = Infinity;
+    for (const hour of hours) {
+      const at = now.clone().startOf("day").hour(hour);
+      if (!at.isAfter(now)) at.add(1, "day");
+      wait = Math.min(wait, at.diff(now));
+    }
+    this.hideTimer = window.setTimeout(() => {
+      this.hideTimer = null;
+      // A skipped catch-up (edit in progress) still needs the following change armed.
+      void this.catchUpToToday().finally(() => this.armHideTimer());
+    }, wait);
+  }
+
+  /** Opens the post's day and brings the post into view. */
+  async jumpToPost(date: ReturnType<typeof moment>, blockTime: string): Promise<void> {
+    this.currentDate = date;
+    this.anchoredToToday = date.isSame(moment(), "day");
+    this.pendingJump = blockTime;
+    await this.refresh();
   }
 
   // While editing, the composer holds the post and the real draft sits in savedDraft.
@@ -1661,7 +1710,7 @@ export class WrotView extends ItemView {
     }
 
     // Re-anchor to today just before resolving the target file (matters for
-    // weekly/monthly aggregate note formats).
+    // weekly/monthly/yearly aggregate note formats).
     if (this.anchoredToToday && !this.currentDate.isSame(moment(), "day")) {
       this.currentDate = moment();
     }
@@ -1781,12 +1830,16 @@ export class WrotView extends ItemView {
       this.refreshQueued = true;
       return;
     }
-    // Skip renders entirely during the modify-suppression window (e.g. right after a checkbox toggle).
-    if (Date.now() < this.ignoreModifyUntil) return;
+    const date = this.currentDate.format("YYYY-MM-DD");
+    // Skip re-renders of the day already shown during the modify-suppression window (e.g. right
+    // after a checkbox toggle). Moving to another day or jumping to a post always goes through.
+    if (Date.now() < this.ignoreModifyUntil && date === this.shownDate && !this.pendingJump) return;
     this.refreshing = true;
     // Past both skips above, so this render is going to happen: record the day now rather
     // than at the end, where the "no note for this date" branch returns early.
     this.lastRenderedDay = moment().format("YYYY-MM-DD");
+    this.shownDate = date;
+    this.lastHideState = this.hideState();
     try {
       const isToday = this.currentDate.isSame(moment(), "day");
       const dateText = this.currentDate.format(this.plugin.settings.headerDateFormat);
@@ -1858,7 +1911,7 @@ export class WrotView extends ItemView {
         if (pinnedKeys.has(key)) continue;
         // Pinned memos above are deliberately exempt: pinning names a single memo,
         // which outranks a rule that hides a whole tag.
-        if (this.plugin.matchesRuleFlag(memo.tags, (rule) => rule.hideFromTimeline === true)) continue;
+        if (this.plugin.hiddenFromTimeline(memo.tags)) continue;
         this.renderMemoCard(memo, {
           pinned: false,
           filePath: file.path,
@@ -1871,6 +1924,12 @@ export class WrotView extends ItemView {
     } finally {
       // Pins may have been added or taken down; the arm button's reach follows them.
       this.setArmedSchedule(this.armedSchedule);
+      this.armHideTimer();
+      if (this.pendingJump && !this.refreshQueued) {
+        const card = this.contentEl.querySelector<HTMLElement>(`.wrot-card.wrot-block-id-wr-${this.pendingJump}`);
+        this.pendingJump = null;
+        if (card) flashTimelineCard(card, (ruleClass) => this.plugin.getRuleAccentColor(ruleClass));
+      }
       this.refreshing = false;
       await this.releaseEditModeIfTargetGone().catch(() => {});
       if (this.refreshQueued) {
@@ -2491,6 +2550,17 @@ export class WrotView extends ItemView {
       };
       evaluateLimits();
       const limitRows: { item: MenuItem; hint: MenuItem | null; reached: () => boolean }[] = [];
+      // Taken out rather than only hidden: the phone sheet rounds a group's corners by counting
+      // its rows, and a hidden hint would still count.
+      const placeHints = () => {
+        for (const { item, hint, reached } of limitRows) {
+          const hintDom = (hint as { dom?: HTMLElement } | null)?.dom;
+          if (!hintDom) continue;
+          hintDom.toggle(reached());
+          if (reached()) (item as { dom?: HTMLElement }).dom?.after(hintDom);
+          else hintDom.remove();
+        }
+      };
       this.openMenu(menuBtn, (menu) => {
         menu.addItem((item) =>
           item.setTitle(t("view.postMenu.copy")).setIcon("copy").onClick(async () => {
@@ -2524,6 +2594,15 @@ export class WrotView extends ItemView {
         const segments = segmentBlocks(memo.content);
         addBlockCopy(t("view.postMenu.copyMath"), "sigma", segments.flatMap((s) => (s.kind === "mathblock" ? [s.tex] : [])));
         addBlockCopy(t("view.postMenu.copyCode"), "code", segments.flatMap((s) => (s.kind === "codeblock" ? [s.code] : [])));
+        // The link would lead to a post the timeline keeps out of sight, at least some of the day.
+        if (!this.plugin.matchesRuleFlag(memo.tags, (rule) => rule.hideFromTimeline === true)) {
+          menu.addItem((item) =>
+            item.setTitle(t("view.postMenu.copyLink")).setIcon("link").onClick(async () => {
+              const link = await this.postLinkOf(memo, options.filePath);
+              if (link) await navigator.clipboard.writeText(link);
+            })
+          );
+        }
         menu.addItem((item) => {
           item.setTitle(t("view.postMenu.quotePost")).setIcon("quote").onClick(() => {
             // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; failure is non-critical
@@ -2655,6 +2734,7 @@ export class WrotView extends ItemView {
           });
         }
       });
+      placeHints();
       // The cards are drawn anew when pins change, so the menu reopens from this card's new button.
       const cardSelector = `.wrot-card${options.pinned ? ".wrot-card-pinned" : ":not(.wrot-card-pinned)"}.wrot-block-id-wr-${blockTimeOf(memo.time)} .wrot-menu-btn`;
       this.reopenMenu = () => this.contentEl.querySelector<HTMLElement>(cardSelector)?.click();
@@ -2666,8 +2746,8 @@ export class WrotView extends ItemView {
         for (const { item, hint, reached } of limitRows) {
           item.setDisabled(reached() || editingThis);
           hint?.setTitle(t("view.postMenu.pinLimitHint", { limit: pinLimit }));
-          (hint as { dom?: HTMLElement } | null)?.dom?.toggle(reached());
         }
+        placeHints();
         return true;
       };
     };
@@ -2692,13 +2772,22 @@ export class WrotView extends ItemView {
     }
   }
 
-  private async insertQuoteToForm(memo: Memo, srcFilePath: string): Promise<void> {
+  /** The post's `[[note#^wr-T]]` link, writing the block id onto its fence first if missing. */
+  private async postLinkOf(memo: Memo, srcFilePath: string): Promise<string | null> {
     const blockId = `wr-${blockTimeOf(memo.time)}`;
     const srcFile = this.app.vault.getAbstractFileByPath(srcFilePath);
-    if (!(srcFile instanceof TFile)) return;
+    if (!(srcFile instanceof TFile)) return null;
     this.markOwnWrite();
     await ensureBlockIdOnFence(this.app, srcFile, memo.time, blockId);
-    this.setPendingQuote(`[[${srcFile.basename}#^${blockId}]]`);
+    // Obsidian adds the folder when several notes share the name (date formats like YYYY/MM/DD)
+    // or when its link format setting asks for paths.
+    return `[[${this.app.metadataCache.fileToLinktext(srcFile, "")}#^${blockId}]]`;
+  }
+
+  private async insertQuoteToForm(memo: Memo, srcFilePath: string): Promise<void> {
+    const link = await this.postLinkOf(memo, srcFilePath);
+    if (!link) return;
+    this.setPendingQuote(link);
     this.composer.focus();
     this.composer.dispatchEvent(new Event("input"));
   }

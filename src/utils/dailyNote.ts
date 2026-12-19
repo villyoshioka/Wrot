@@ -88,17 +88,19 @@ export async function getOrCreateDailyNote(
 /** Fills the core Templates plugin's {{date}}-style variables for the note of this date. */
 export function expandCoreTemplateVars(
   text: string,
-  date: ReturnType<typeof moment>
+  date: ReturnType<typeof moment>,
+  // The clock the time parts are read from.
+  clock: ReturnType<typeof moment> = moment()
 ): string {
   const { filename, format } = buildNotePath(date);
   return text
     .replace(/{{\s*date\s*}}/gi, filename)
-    .replace(/{{\s*time\s*}}/gi, moment().format("HH:mm"))
+    .replace(/{{\s*time\s*}}/gi, clock.format("HH:mm"))
     .replace(/{{\s*title\s*}}/gi, filename)
     .replace(
       /{{\s*(date|time)\s*(([+-]\d+)([yqmwdhs]))?\s*(:.+?)?}}/gi,
       (_match, _type, calc, delta, unit, customFmt) => {
-        const now = moment();
+        const now = clock;
         const cur = date.clone().set({
           hour: now.get("hour"),
           minute: now.get("minute"),

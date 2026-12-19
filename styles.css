@@ -2908,7 +2908,7 @@ body.is-mobile .wrot-settings .setting-item.wrot-reverse-controls>.setting-item-
   order: 1;
 }
 
-/* Text-input rows stack in narrow panes; tagged wrot-text-input-row at render (no :has()), measured against the pane, not the viewport. */
+/* Text-input rows (and the hidden-hours row on phones) stack in narrow panes; tagged wrot-text-input-row at render (no :has()), measured against the pane, not the viewport. */
 .wrot-settings {
   container-type: inline-size;
 }

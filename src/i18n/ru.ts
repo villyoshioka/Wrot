@@ -125,11 +125,18 @@ const ru = {
   "settings.tagRule.scope.ogp.desc": "Если выключено, цвет определяется автоматически.",
   "settings.item.graphTags.name": "Учитывать теги в хранилище",
   "settings.item.graphTags.desc": "Включает теги в граф и глобальный поиск (tag:).\nЕсли выключено, теги распознаются только внутри Wrot.",
+  "settings.item.postLinkTarget.name": "При нажатии на ссылку на запись",
+  "settings.item.postLinkTarget.desc": "Относится к ссылкам, скопированным через «Копировать ссылку» в меню записи.",
+  "settings.option.postLinkTarget.timeline": "Открыть ленту",
+  "settings.option.postLinkTarget.note": "Открыть ежедневную заметку",
   "settings.tagRule.noIntegration.name": "Исключить из хранилища",
   "settings.tagRule.noIntegration.desc": "Тег будет обрабатываться исключительно внутри Wrot.",
   "settings.tagRule.hideTimeline.name": "Скрыть из ленты",
   "settings.tagRule.hideTimeline.desc":
     "Записи с этим тегом перестанут показываться в ленте Wrot,\nно по-прежнему будут сохраняться в ежедневных заметках.",
+  "settings.tagRule.hideHours.name": "Часы скрытия",
+  "settings.tagRule.hideHours.desc": "Скрывается только в указанные часы.",
+  "settings.tagRule.hideHours.separator": "–",
   "settings.tagRule.protectDelete.name": "Защитить от удаления",
   "settings.tagRule.protectDelete.desc":
     "Блокирует возможность удаления для записей с этим тегом.",
@@ -175,6 +182,7 @@ const ru = {
   "view.postMenu.copyMath": "Копировать формулу",
 
   "view.postMenu.copyCode": "Копировать код",
+  "view.postMenu.copyLink": "Копировать ссылку",
   "view.postMenu.quotePost": "Цитировать",
   "view.postMenu.edit": "Редактировать",
   "view.postMenu.cancelEdit": "Отменить",
