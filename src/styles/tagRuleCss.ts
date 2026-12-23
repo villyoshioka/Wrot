@@ -325,6 +325,7 @@ export function buildTagRuleCss(rules: TagColorRule[], highlightTheme: Record<st
       }
       /* Menu-open 3-dot button: the static CSS active rule (0,3,1) loses to the mButtons
          rule above (0,4,1), so override here even when no custom accent is set */
+      body .wrot-card.${cls} .wrot-menu-btn.mobile-tap .svg-icon,
       body .wrot-card.${cls} .wrot-menu-btn.wrot-toolbar-active .svg-icon {
         color: ${accent ?? "var(--text-accent)"};
         stroke: ${accent ?? "var(--text-accent)"};

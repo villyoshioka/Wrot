@@ -12,6 +12,7 @@ import {
   ToolbarSlot,
   DEFAULT_TOOLBAR_LAYOUT,
   resolveToolbarLayout,
+  currentHour,
   hidesAt,
 } from "./settings";
 import { WrotView } from "./views/WrotView";
@@ -21,7 +22,7 @@ import { OGPCache } from "./utils/ogpCache";
 import { GraphTagInjector } from "./utils/graphTags";
 import { jumpToPostInNote, reapplyQuoteCardRules } from "./utils/quoteCard";
 import { mergeRecentTags } from "./utils/tagSuggest";
-import { ATTACHMENT_EXT_RE, matchTags, normalizeTag, stripRuleClasses, tagPattern } from "./utils/patterns";
+import { ATTACHMENT_EXT_RE, matchTags, normalizeTag, renamedTag, stripRuleClasses, tagPattern } from "./utils/patterns";
 import { blendColor, codeLightness, darkenColor, readDiagramTheme, readThemeColor, readThemeHighlightColors, validHex } from "./utils/color";
 import { boostSelectors, WrStyleSheet } from "./styles/styleInjector";
 import { buildPaletteCss } from "./styles/paletteCss";
@@ -334,7 +335,7 @@ export default class WrotPlugin extends Plugin {
   }
 
   /** Whether these tags fall under a rule hiding them from the timeline at this hour. */
-  hiddenFromTimeline(memoTags: string[], hour = new Date().getHours()): boolean {
+  hiddenFromTimeline(memoTags: string[], hour = currentHour()): boolean {
     return this.matchesRuleFlag(memoTags, (rule) => rule.hideFromTimeline === true && hidesAt(rule, hour));
   }
 
@@ -369,11 +370,17 @@ export default class WrotPlugin extends Plugin {
   }
 
   // `document`, not activeDocument: the latter follows focus and would send styles to the wrong window.
+  // The leaves' own documents are asked for as well: under the phone's native interface the
+  // sidebars live in separate web views, which Obsidian opens without a "window-open".
   private styleDocs(): Document[] {
-    return [document, ...this.popoutDocs];
+    const docs = new Set([document, ...this.popoutDocs]);
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      docs.add(leaf.view.containerEl.ownerDocument);
+    });
+    return [...docs];
   }
 
-  private syncStyleDocs(): void {
+  syncStyleDocs(): void {
     const docs = this.styleDocs();
     this.bgSheet.sync(docs);
     this.tagRuleSheet.sync(docs);
@@ -419,19 +426,15 @@ export default class WrotPlugin extends Plugin {
       )
     );
     codeBlocks.forEach((code) => {
-      const block = code.closest(".block-language-wr") || code.closest("pre");
-      if (!block?.instanceOf(HTMLElement)) return;
+      const block = code.closest<HTMLElement>(".block-language-wr") || code.closest("pre");
+      if (!block) return;
 
       const targets: HTMLElement[] = [block];
       const container = block.parentElement;
       if (container) {
-        container.querySelectorAll(".code-block-flair, .copy-code-button").forEach((el) => {
-          if (el.instanceOf(HTMLElement)) targets.push(el);
-        });
+        container.querySelectorAll<HTMLElement>(".code-block-flair, .copy-code-button").forEach((el) => targets.push(el));
       }
-      block.querySelectorAll(".code-block-flair, .copy-code-button").forEach((el) => {
-        if (el.instanceOf(HTMLElement)) targets.push(el);
-      });
+      block.querySelectorAll<HTMLElement>(".code-block-flair, .copy-code-button").forEach((el) => targets.push(el));
 
       const rawText = code.getAttribute("data-wrot-original") || code.textContent || "";
       const blockTags = matchTags(rawText);
@@ -601,8 +604,8 @@ export default class WrotPlugin extends Plugin {
   }
 
   /**
-   * Moves an already open timeline to the placement just chosen in settings. Nothing happens
-   * when no view is open.
+   * Moves the timeline to the placement just chosen in settings, opening it there when no view
+   * is open: Obsidian lists only open views in a sidebar, so the choice would seem to do nothing.
    *
    * Order matters: focusing a leaf (setViewState `active: true`, or the app's own fallback
    * when the active leaf is detached) closes the settings modal in the same window. So the
@@ -612,7 +615,6 @@ export default class WrotPlugin extends Plugin {
     this.applyBgColor();
     const { workspace } = this.app;
     const old = workspace.getLeavesOfType(VIEW_TYPE_WROT);
-    if (old.length === 0) return;
     const leaf = this.createLeaf();
     await leaf.setViewState({ type: VIEW_TYPE_WROT, active: false });
     workspace.setActiveLeaf(leaf, { focus: false });
@@ -636,6 +638,13 @@ export default class WrotPlugin extends Plugin {
   private async startDeferredWork(): Promise<void> {
     await this.deferredState;
     const settingTab = new WrotSettingTab(this.app, this);
+    const redrawTagRules = () => {
+      this.applyTagColorRules();
+      this.refreshAllWrDecorations();
+      this.graphTags.rebuild();
+      if (settingTab.containerEl.isShown()) settingTab.update();
+    };
+    this.patchTagRename(redrawTagRules);
 
     // Another device's pins (and pin limit), tag rules and tag history arrive by sync rewriting
     // their files. Our own saves echo back too, so nothing is redrawn unless what is read
@@ -656,11 +665,7 @@ export default class WrotPlugin extends Plugin {
       };
       const followTagRules = () => {
         void this.reloadTagRules().then((changed) => {
-          if (!changed) return;
-          this.applyTagColorRules();
-          this.refreshAllWrDecorations();
-          this.graphTags.rebuild();
-          if (settingTab.containerEl.isShown()) settingTab.update();
+          if (changed) redrawTagRules();
         });
       };
       const followAll = () => {
@@ -1094,6 +1099,44 @@ export default class WrotPlugin extends Plugin {
     if (this.settings.pins.length + this.settings.scheduledPins.length === before) return;
     await this.savePins();
     this.refreshViews();
+  }
+
+  /**
+   * Tag rules follow a tag renamed in Obsidian. `renameTag` is not public API and raises no
+   * event; without it the rules just keep the old name.
+   */
+  private patchTagRename(onRenamed: () => void): void {
+    const fm = this.app.fileManager as unknown as {
+      renameTag?: (from: string, to: string, ...rest: unknown[]) => Promise<{ changed?: number } | undefined>;
+    };
+    const orig = fm.renameTag;
+    if (typeof orig !== "function") return;
+    fm.renameTag = async (from, to, ...rest) => {
+      const result = await orig.call(fm, from, to, ...rest);
+      if (result?.changed && (await this.renameRuleTags(from, to))) onRenamed();
+      return result;
+    };
+    this.register(() => {
+      fm.renameTag = orig;
+    });
+  }
+
+  private async renameRuleTags(from: string, to: string): Promise<boolean> {
+    // Obsidian rewrites only the tags it knows of: posts keep a tag left out of the integration.
+    if (!this.graphTags.enabled) return false;
+    const rules = this.settings.tagColorRules;
+    let changed = false;
+    for (const rule of rules) {
+      if (this.graphTags.isExcludedTag(rule.tag)) continue;
+      const next = renamedTag(rule.tag, from, to);
+      if (next === null || next === rule.tag) continue;
+      // Merged into a tag with a rule of its own: that rule stands.
+      if (rules.some((r) => r !== rule && normalizeTag(r.tag) === normalizeTag(next))) continue;
+      rule.tag = next;
+      changed = true;
+    }
+    if (changed) await this.saveTagRules();
+    return changed;
   }
 
   /** Re-reads pins.json, so a change another device synced in is seen before acting on the pins. */

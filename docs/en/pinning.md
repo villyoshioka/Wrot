@@ -25,10 +25,8 @@ Choose **"Pin"** from the menu at the top right of a post card, and the post is 
 
 ### On an existing post
 
-Choose **"Pin later"** from the menu at the top right of a post card, then pick a date.
+Choose **"Pin later"** from the menu at the top right of a post card, then pick a date from the calendar.
 
-- **Desktop**: A calendar opens.
-- **Mobile / Tablet**: A wheel appears.
 - You can pick tomorrow or any later date. To pin for today, use the regular "Pin".
 - To change the date, unpin the post and set it again.
 

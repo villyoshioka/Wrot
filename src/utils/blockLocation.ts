@@ -23,8 +23,7 @@ interface WrBlockLocation {
 
 /** The element Obsidian wraps a fenced block in; class names are applied here. */
 export function wrBlockContainer(code: HTMLElement): HTMLElement | null {
-  const block = code.closest(".block-language-wr") || code.closest("pre");
-  return block?.instanceOf(HTMLElement) ? block : null;
+  return code.closest<HTMLElement>(".block-language-wr") || code.closest("pre");
 }
 
 /**
@@ -32,8 +31,7 @@ export function wrBlockContainer(code: HTMLElement): HTMLElement | null {
  * a different file than their host, so DOM order is only meaningful within one of these.
  */
 export function wrScopeRoot(blockEl: HTMLElement): HTMLElement {
-  const scope = blockEl.closest(SCOPE_ROOT_SELECTOR);
-  return scope?.instanceOf(HTMLElement) ? scope : blockEl.ownerDocument.body;
+  return blockEl.closest<HTMLElement>(SCOPE_ROOT_SELECTOR) ?? blockEl.ownerDocument.body;
 }
 
 /**

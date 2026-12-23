@@ -32,11 +32,17 @@ export interface TagColorRule {
   subColorScope?: SubColorScope;
   noIntegration?: boolean;
   hideFromTimeline?: boolean;
-  // Hours the hiding applies, from hideFrom (0-23) up to hideTo (1-24). Absent means all day;
-  // hideFrom >= hideTo wraps past midnight.
+  // Hours the hiding applies, from hideFrom (0 up to 24) until hideTo (above 0, up to 24), minutes
+  // as fractions (22:30 is 22.5). Absent means all day; hideFrom >= hideTo wraps past midnight.
   hideFrom?: number;
   hideTo?: number;
   protectFromDelete?: boolean;
+}
+
+/** The time of day in the unit of hideFrom / hideTo, computed as they are so that equal minutes compare equal. */
+export function currentHour(): number {
+  const now = new Date();
+  return (now.getHours() * 60 + now.getMinutes()) / 60;
 }
 
 /** Whether a rule's hiding hours include `hour`. */
@@ -1452,32 +1458,36 @@ export class WrotSettingTab extends PluginSettingTab {
       if (initial.hideFromTimeline !== true) return;
       let from = initial.hideFrom ?? 0;
       let to = initial.hideTo ?? 24;
-      // Stored as whole hours; an end of h (hidden until h:00) reads as (h-1):59.
-      const fromOptions: Record<string, string> = {};
-      const toOptions: Record<string, string> = {};
-      for (let h = 0; h < 24; h++) {
-        fromOptions[String(h)] = `${h}:00`;
-        toOptions[String(h + 1)] = `${h}:59`;
-      }
       const setting = new Setting(hideHoursContainer)
         .setName(t("settings.tagRule.hideHours.name"))
-        .setDesc(desc(t("settings.tagRule.hideHours.desc")))
-        .addDropdown((dd) => {
-          hideHoursEls.push(dd.selectEl);
-          dd.addOptions(fromOptions).setValue(String(from)).onChange(async (v) => {
-            from = Number(v);
-            await onHideHoursChange(from, to);
-          });
-        });
+        .setDesc(desc(t("settings.tagRule.hideHours.desc")));
       if (Platform.isPhone) setting.setClass("wrot-text-input-row");
-      setting.controlEl.createSpan({ text: t("settings.tagRule.hideHours.separator") });
-      setting.addDropdown((dd) => {
-        hideHoursEls.push(dd.selectEl);
-        dd.addOptions(toOptions).setValue(String(to)).onChange(async (v) => {
-          to = Number(v);
-          await onHideHoursChange(from, to);
+      // `offset`: the end is stored as the moment posts return, and shown as the minute before it.
+      const addTimeInput = (hours: () => number, offset: number, store: (hours: number) => void) => {
+        const el = setting.controlEl.createEl("input", { type: "time", cls: "dropdown" });
+        const show = () => {
+          const minutes = Math.round(hours() * 60) - offset;
+          const pad = (n: number) => String(n).padStart(2, "0");
+          el.value = `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+        };
+        show();
+        el.addEventListener("change", () => {
+          if (!el.value) {
+            // On a desktop, a part still being typed; blur brings the time back if it stays empty.
+            if (!Platform.isMobile) return;
+            // The phone's picker clears on reset and may never blur the input.
+            el.value = offset ? "23:59" : "00:00";
+          }
+          const [h, m] = el.value.split(":").map(Number);
+          store((h * 60 + m + offset) / 60);
+          void onHideHoursChange(from, to);
         });
-      });
+        el.addEventListener("blur", show);
+        hideHoursEls.push(el);
+      };
+      addTimeInput(() => from, 0, (v) => (from = v));
+      setting.controlEl.createSpan({ text: t("settings.tagRule.hideHours.separator") });
+      addTimeInput(() => to, 1, (v) => (to = v));
       setting.addExtraButton((btn) => {
         hideHoursEls.push(btn.extraSettingsEl);
         btn.setIcon("reset").onClick(async () => {

@@ -243,11 +243,13 @@ export function buildPaletteCss(palette: WrPalette): string {
       body .wrot-textarea.wrot-composer-empty .cm-content::before {
         color: ${faintColor};
       }
+      body .wrot-format-btn.mobile-tap,
       body .wrot-toolbar-btn.wrot-toolbar-active {
         color: var(--text-accent);
       }
       /* Menu-open 3-dot button: (0,3,1) beats the muted rule above (0,2,1);
          declared here rather than relying on the static CSS equivalent */
+      body .wrot-menu-btn.mobile-tap .svg-icon,
       body .wrot-menu-btn.wrot-toolbar-active .svg-icon {
         color: var(--text-accent);
         stroke: var(--text-accent);
@@ -393,20 +395,6 @@ export function buildPaletteCss(palette: WrPalette): string {
       body .wrot-menu .menu-item:not(.is-disabled).is-selected,
       body .wrot-menu .menu-item:not(.is-disabled):active {
         background-color: ${hoverColor};
-      }
-      /* Same specificity as the shared hover rule above, so it must stay after it. */
-      .is-mobile body .wrot-menu .menu-item.wrot-menu-schedule-confirm:hover,
-      .is-mobile body .wrot-menu .menu-item.wrot-menu-schedule-confirm:active,
-      body .wrot-menu .menu-item.wrot-menu-schedule-confirm:hover,
-      body .wrot-menu .menu-item.wrot-menu-schedule-confirm.selected,
-      body .wrot-menu .menu-item.wrot-menu-schedule-confirm.is-selected,
-      body .wrot-menu .menu-item.wrot-menu-schedule-confirm:active {
-        background-color: ${bgColor};
-        color: ${mutedColor};
-      }
-      body .wrot-menu .menu-item.wrot-menu-schedule-confirm:hover .menu-item-icon .svg-icon {
-        color: ${mutedColor};
-        stroke: ${mutedColor};
       }
       body .wrot-menu .menu-separator {
         border-color: ${hoverColor};

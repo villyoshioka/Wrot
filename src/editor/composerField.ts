@@ -251,6 +251,11 @@ export class ComposerField {
     return true;
   }
 
+  /** To be called once the field has moved to another window: CodeMirror keeps the document it was built in. */
+  followDocument(): void {
+    this.view.setRoot(this.view.dom.ownerDocument);
+  }
+
   destroy(): void {
     this.inputListeners.clear();
     this.selectionListeners.clear();

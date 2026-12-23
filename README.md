@@ -63,7 +63,7 @@ If your daily note format is weekly (like `GGGG-[W]WW`), monthly (like `YYYY-MM`
 
 ## Requirements
 
-- Obsidian **v1.14.4** or newer
+- Obsidian **v1.16.2** or newer
 - Supported platforms
   - macOS
   - iOS / iPadOS

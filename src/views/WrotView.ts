@@ -11,7 +11,6 @@ import { ensureBlockIdOnFence } from "../utils/memoWriter";
 import { isImageFile, saveImageToVault, buildEmbedLink, shrinkImage } from "../utils/imageAttachment";
 import { openCalendarPopover, CalendarPopoverHandle } from "../utils/calendarPopover";
 import { openLinkPopover, LinkPopoverHandle } from "../utils/linkPopover";
-import { buildDateDrum } from "../utils/dateDrum";
 import { InlineSuggest, extractTagsForHistory, rebuildFocus, tagSource } from "../utils/tagSuggest";
 import { padLineTimes, timeSource } from "../editor/composerTime";
 import { ComposerField } from "../editor/composerField";
@@ -43,7 +42,7 @@ import {
 } from "../utils/textareaEditor";
 import type WrotPlugin from "../main";
 import type { PinEntry, ScheduledPinEntry, ToolbarSlot } from "../settings";
-import { hidesAt, hidesPartOfDay, resolveToolbarLayout } from "../settings";
+import { currentHour, hidesAt, hidesPartOfDay, resolveToolbarLayout } from "../settings";
 import { t } from "../i18n";
 
 declare const moment: typeof import("moment");
@@ -315,18 +314,8 @@ export class WrotView extends ItemView {
         this.catchUpToToday();
       })
     );
-    // The view's own window, not the main one: a timeline living in a popout is come
-    // back to by focusing that popout.
-    this.registerDomEvent(this.containerEl.win, "focus", () => {
-      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; failure is non-critical
-      this.catchUpToToday();
-      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; failure is non-critical
-      this.syncDraftFromDisk();
-    });
-    this.registerDomEvent(this.containerEl.win, "blur", () => {
-      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; failure is non-critical
-      this.persistDraft();
-    });
+    this.settleInWindow();
+    this.register(this.containerEl.onWindowMigrated(() => this.settleInWindow()));
     // "raw" is undocumented: the vault's change signal for every path, .obsidian included.
     // The only way to see draft.json change under a focused window (sync writes it).
     const draftPath = this.plugin.draftFilePath();
@@ -342,6 +331,24 @@ export class WrotView extends ItemView {
         })
       );
     }
+  }
+
+  /** Ties the view to the window it sits in; run again whenever Obsidian moves it to another one. */
+  private settleInWindow(): void {
+    this.composer?.followDocument();
+    if (this.app.workspace.layoutReady) this.plugin.syncStyleDocs();
+    // The view's own window, not the main one: a timeline living in a popout is come
+    // back to by focusing that popout.
+    this.registerDomEvent(this.containerEl.win, "focus", () => {
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; failure is non-critical
+      this.catchUpToToday();
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; failure is non-critical
+      this.syncDraftFromDisk();
+    });
+    this.registerDomEvent(this.containerEl.win, "blur", () => {
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; failure is non-critical
+      this.persistDraft();
+    });
   }
 
   onClose(): Promise<void> {
@@ -476,14 +483,14 @@ export class WrotView extends ItemView {
   }
 
   private hideState(): string {
-    const hour = new Date().getHours();
+    const hour = currentHour();
     return this.plugin.settings.tagColorRules
       .filter(hidesPartOfDay)
       .map((rule) => (hidesAt(rule, hour) ? "1" : "0"))
       .join("");
   }
 
-  /** Wakes the view at the next hour a part-day hiding rule starts or stops. */
+  /** Wakes the view at the next time a part-day hiding rule starts or stops. */
   private armHideTimer(): void {
     if (this.hideTimer !== null) window.clearTimeout(this.hideTimer);
     this.hideTimer = null;
@@ -497,7 +504,7 @@ export class WrotView extends ItemView {
     const now = moment();
     let wait = Infinity;
     for (const hour of hours) {
-      const at = now.clone().startOf("day").hour(hour);
+      const at = now.clone().startOf("day").set({ hour: Math.floor(hour), minute: Math.round((hour % 1) * 60) });
       if (!at.isAfter(now)) at.add(1, "day");
       wait = Math.min(wait, at.diff(now));
     }
@@ -689,17 +696,8 @@ export class WrotView extends ItemView {
       rebuildFocus(this.composer, this.contentEl);
       this.composer.completeShortcut(from, to, `${date.format(this.plugin.settings.headerDateFormat)} `);
     };
-    if (Platform.isMobile) {
-      const trigger = this.contentEl.querySelector<HTMLElement>(".wrot-input-area");
-      if (!trigger) return;
-      this.openDrumMenu(trigger, {
-        earliest: moment("1900-01-01", "YYYY-MM-DD"),
-        start: moment().startOf("day"),
-        icon: "calendar",
-        onPick: pick,
-      });
-      return;
-    }
+    // The keyboard would cover the calendar.
+    if (Platform.isMobile) this.composer.blur();
     this.dateTargetHeld = () =>
       this.composer.value.slice(from, to) === typed &&
       this.composer.selectionStart === to &&
@@ -1071,11 +1069,7 @@ export class WrotView extends ItemView {
       if (this.editingMemo) return;
       // Off the bar the button is detached and has no box, so the picker anchors to the overflow button.
       const anchor = scheduleBtn.parentElement ? scheduleBtn : this.formatBtnEl ?? scheduleBtn;
-      // The popover ignores presses on its own anchor, so a re-press to close it lands here.
-      if (this.schedulePickerAnchor === anchor) {
-        this.schedulePopover?.close();
-        return;
-      }
+      if (this.closeSchedulePickerOn(anchor)) return;
       if (this.armedSchedule) {
         this.setArmedSchedule(null);
         return;
@@ -1152,6 +1146,7 @@ export class WrotView extends ItemView {
     formatBtn.addEventListener("mousedown", (e) => e.preventDefault());
     formatBtn.addEventListener("click", () => {
       if (toolbarSuppressed()) return;
+      if (this.closeSchedulePickerOn(formatBtn)) return;
       openFormatMenu();
     });
     const openFormatMenu = (): void => {
@@ -1357,17 +1352,18 @@ export class WrotView extends ItemView {
     activeDocument.body.appendChild(input);
 
     this.imageAddBtn?.toggleClass("wrot-toolbar-active", true);
+    const win = this.contentEl.win;
     const deactivate = () => {
       this.imageAddBtn?.toggleClass("wrot-toolbar-active", false);
-      window.removeEventListener("focus", deactivate);
-      window.removeEventListener("pointerdown", onUserTap, true);
+      win.removeEventListener("focus", deactivate);
+      win.removeEventListener("pointerdown", onUserTap, true);
     };
     const onUserTap = (e: PointerEvent) => {
       if (this.imageAddBtn?.contains(e.target as Node)) return;
       deactivate();
     };
-    window.addEventListener("focus", deactivate);
-    window.addEventListener("pointerdown", onUserTap, true);
+    win.addEventListener("focus", deactivate);
+    win.addEventListener("pointerdown", onUserTap, true);
 
     // Dismissing the dialog fires "cancel" but never "change", so without this the hidden input
     // stays in the document for the rest of the session.
@@ -1815,12 +1811,13 @@ export class WrotView extends ItemView {
     reopen();
   }
 
-  /** Whether menus are drawn by the OS (a desktop app setting). */
+  /** Whether menus are drawn by the OS: "Native menus" on desktop, "Native interface" on phones. */
   private usesNativeMenus(): boolean {
-    if (!Platform.isDesktopApp) return false;
-    // Not in the public typings: the vault's app settings, where Obsidian keeps this one.
-    const vault = this.app.vault as unknown as { getConfig?(key: string): unknown };
-    return vault.getConfig?.("nativeMenus") === true;
+    // Android tablets carry the setting too, but keep Obsidian's own menus.
+    if (Platform.isAndroidApp && !Platform.isPhone) return false;
+    // Not in the public typings. Read off a menu rather than the settings, which stay
+    // empty until changed and default differently per platform.
+    return (new Menu() as unknown as { useNativeMenu?: boolean }).useNativeMenu === true;
   }
 
   async refresh(): Promise<void> {
@@ -2217,17 +2214,6 @@ export class WrotView extends ItemView {
     this.plugin.refreshViews();
   }
 
-  private static readonly SCHEDULE_LAST_YEAR = 2099;
-
-  /**
-   * The day is rolled to rather than picked off a grid or typed: a scheduled day is
-   * usually one nobody has the date of in their head, so reaching it by eye beats
-   * both aiming at a cramped month grid and counting the date out to type it.
-   *
-   * The menu is only the shell — Obsidian places it beside the button on desktop and
-   * raises it from the bottom of the screen on mobile, so a card near the end of the
-   * timeline can still reach it, which an anchored popover could not.
-   */
   private openSchedulePicker(
     trigger: HTMLElement,
     memo: Memo | null,
@@ -2235,132 +2221,55 @@ export class WrotView extends ItemView {
   ): void {
     const earliest = moment().add(1, "day").startOf("day");
     if (memo) this.beginScheduling(memo);
-    // Closing puts the trigger's light out, which for the toolbar button is the light
-    // that says a day is armed. Restore it once the picker is gone.
-    const afterClose = () => {
-      this.endScheduling();
-      this.setArmedSchedule(this.armedSchedule);
-    };
-    if (!Platform.isMobile) {
-      this.schedulePopover?.close();
-      // Relit after a tick: the closing card menu's hide handler clears the lit state after this runs.
-      window.setTimeout(() => trigger.toggleClass("wrot-toolbar-active", true), 0);
-      // The popover is positioned once, so the list is scrolled to fit it and then held still while it is open.
-      const fitIntoView = () => {
-        const popover = this.schedulePopover;
-        if (!popover) return;
-        const overflow =
-          popover.el.getBoundingClientRect().bottom -
-          this.contentEl.getBoundingClientRect().bottom +
-          8;
-        if (overflow > 0) {
-          // The last card has no scroll room below, so a measured floor (--wrot-list-floor, set as a property) is added.
-          this.listContainer.setCssProps({ "--wrot-list-floor": `${overflow}px` });
-          this.listContainer.scrollTop += overflow;
-          popover.reposition();
-        }
-        // Held by refusing the scroll outright rather than by putting it back: undoing
-        // each frame fights the momentum and the list shudders.
-        this.listContainer.addClass("wrot-list-held");
-      };
-      this.schedulePickerAnchor = trigger;
-      const form = trigger.closest<HTMLElement>(".wrot-input-area") ?? undefined;
-      this.schedulePopover = openCalendarPopover({
-        anchor: trigger,
-        alignTo: form,
-        container: this.contentEl,
-        initialDate: earliest,
-        minDate: earliest,
-        onSelect: (date) => onPick(date.format("YYYY-MM-DD")),
-        onClose: () => {
-          this.listContainer.removeClass("wrot-list-held");
-          this.listContainer.setCssProps({ "--wrot-list-floor": "0px" });
-          this.schedulePopover = null;
-          this.schedulePickerAnchor = null;
-          trigger.toggleClass("wrot-toolbar-active", false);
-          afterClose();
-        },
-      });
-      // The handle has to exist before the fit can measure it, and the popover needs
-      // a frame on screen before its box is worth measuring.
-      window.requestAnimationFrame(fitIntoView);
-      if (form) {
-        const handle = this.schedulePopover;
-        let lastRight = Number.NaN;
-        let lastBottom = Number.NaN;
-        const track = () => {
-          if (this.schedulePopover !== handle) return;
-          const right = form.getBoundingClientRect().right;
-          const bottom = trigger.getBoundingClientRect().bottom;
-          if (right !== lastRight || bottom !== lastBottom) {
-            lastRight = right;
-            lastBottom = bottom;
-            handle.reposition();
-          }
-          window.requestAnimationFrame(track);
-        };
-        window.requestAnimationFrame(track);
-      }
-      return;
-    }
-    this.openDrumMenu(trigger, {
-      earliest,
-      icon: "clock-fading",
-      onPick: (date) => onPick(date.format("YYYY-MM-DD")),
-      afterClose,
-    });
-  }
-
-  private openDrumMenu(
-    trigger: HTMLElement,
-    opts: {
-      earliest: ReturnType<typeof moment>;
-      start?: ReturnType<typeof moment>;
-      icon: string;
-      onPick: (date: ReturnType<typeof moment>) => void;
-      afterClose?: () => void;
-    }
-  ): void {
-    this.openMenu(
-      trigger,
-      (menu) => {
-        let chosen = (opts.start ?? opts.earliest).clone();
-        let confirmItem: MenuItem | null = null;
-        const renderChosen = () => {
-          confirmItem?.setTitle(chosen.format(this.plugin.settings.headerDateFormat));
-        };
-
-        menu.addItem((item) => {
-          const itemDom = (item as { dom?: HTMLElement }).dom;
-          if (!itemDom) return;
-          // The row is only a mounting point; its menu-item behaviour is dropped so
-          // rolling a drum cannot dismiss the menu out from under the finger.
-          itemDom.empty();
-          itemDom.className = "wrot-menu-drum";
-          // Capture: the item's own click listener sits on this same element, past a bubbling stop.
-          itemDom.addEventListener("click", (e) => e.stopPropagation(), { capture: true });
-          buildDateDrum(itemDom, {
-            earliest: opts.earliest,
-            start: opts.start,
-            lastYear: WrotView.SCHEDULE_LAST_YEAR,
-            onChange: (date) => {
-              chosen = date;
-              renderChosen();
-            },
-          });
-        });
-
-        menu.addItem((item) => {
-          confirmItem = item;
-          (item as { dom?: HTMLElement }).dom?.classList.add("wrot-menu-schedule-confirm");
-          item.setIcon(opts.icon).onClick(() => opts.onPick(chosen));
-          renderChosen();
-        });
+    if (Platform.isMobile) this.composer.blur();
+    this.schedulePopover?.close();
+    trigger.toggleClass("wrot-toolbar-active", true);
+    this.schedulePickerAnchor = trigger;
+    const form = trigger.closest<HTMLElement>(".wrot-input-area") ?? undefined;
+    this.schedulePopover = openCalendarPopover({
+      anchor: trigger,
+      alignTo: form,
+      container: this.contentEl,
+      initialDate: earliest,
+      minDate: earliest,
+      onSelect: (date) => onPick(date.format("YYYY-MM-DD")),
+      onClose: () => {
+        this.listContainer.removeClass("wrot-list-held");
+        this.listContainer.setCssProps({ "--wrot-list-floor": "0px" });
+        this.schedulePopover = null;
+        this.schedulePickerAnchor = null;
+        trigger.toggleClass("wrot-toolbar-active", false);
+        this.endScheduling();
+        // On the toolbar button that light also says a day is armed, so it is restored.
+        this.setArmedSchedule(this.armedSchedule);
       },
-      0,
-      opts.afterClose,
-      Platform.isTablet && trigger.closest(".wrot-input-area") !== null
-    );
+    });
+    const handle = this.schedulePopover;
+    // Held before it is scrolled: momentum left in the list would carry the card off again.
+    this.listContainer.addClass("wrot-list-held");
+    let floor = 0;
+    let lastRight = Number.NaN;
+    let lastBottom = Number.NaN;
+    // Every frame while open: the popover stays under its button wherever that goes.
+    const follow = () => {
+      if (this.schedulePopover !== handle) return;
+      const right = (form ?? trigger).getBoundingClientRect().right;
+      const bottom = trigger.getBoundingClientRect().bottom;
+      if (right !== lastRight || bottom !== lastBottom) {
+        lastRight = right;
+        lastBottom = bottom;
+        const overflow = handle.reposition();
+        if (!form && overflow > 0) {
+          // The last card has no scroll room below, so a measured floor (--wrot-list-floor, set as a property) is added.
+          floor += overflow;
+          this.listContainer.setCssProps({ "--wrot-list-floor": `${floor}px` });
+          this.listContainer.scrollTop += overflow;
+          handle.reposition();
+        }
+      }
+      trigger.win.requestAnimationFrame(follow);
+    };
+    trigger.win.requestAnimationFrame(follow);
   }
 
   private setArmedSchedule(from: string | null): void {
@@ -2380,6 +2289,13 @@ export class WrotView extends ItemView {
         ? moment(from, "YYYY-MM-DD").format(this.plugin.settings.headerDateFormat)
         : t("view.postMenu.schedulePin")
     );
+  }
+
+  // The popover ignores presses on its own anchor, so a re-press to close it is handled by the button.
+  private closeSchedulePickerOn(anchor: HTMLElement): boolean {
+    if (!this.schedulePopover || this.schedulePickerAnchor !== anchor) return false;
+    this.schedulePopover.close();
+    return true;
   }
 
   private beginScheduling(memo: Memo): void {
@@ -2525,7 +2441,7 @@ export class WrotView extends ItemView {
     const fmt = this.plugin.settings.timestampFormat || "YYYY/MM/DD HH:mm:ss";
     footer.createSpan({ cls: "wrot-timestamp", text: shownTime.format(fmt) });
 
-    const menuBtn = footer.createSpan({ cls: "wrot-menu-btn" });
+    const menuBtn = footer.createSpan({ cls: "wrot-menu-btn tappable" });
     setIcon(menuBtn, "ellipsis");
     const openPostMenu = async (e: MouseEvent): Promise<void> => {
       if (this.editingMemo && !this.isEditingTarget(memo)) return;
@@ -2753,6 +2669,7 @@ export class WrotView extends ItemView {
     };
 
     menuBtn.addEventListener("click", (e) => {
+      if (this.closeSchedulePickerOn(menuBtn)) return;
       // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; a failure just leaves the menu closed
       openPostMenu(e);
     });
@@ -3129,6 +3046,27 @@ export class WrotView extends ItemView {
     }
   }
 
+  /**
+   * Runs `cb` as soon as Obsidian hears that a menu the phone's OS drew has closed. The menu's
+   * own onHide follows only after a pause, long enough to see the button's light lag behind.
+   * Not in the public typings; where it is missing, onHide alone does the job.
+   */
+  private onNativeMenuClose(menu: Menu, cb: () => void): () => void {
+    const native = (this.app as unknown as {
+      nativeChrome?: { menus?: { menus?: Map<number, { menu: Menu }>; closeMenu?: (id: number) => void } } | null;
+    }).nativeChrome?.menus;
+    const orig = native?.closeMenu;
+    if (!native || typeof orig !== "function") return () => {};
+    const heard = (id: number): void => {
+      if (native.menus?.get(id)?.menu === menu) cb();
+      orig.call(native, id);
+    };
+    native.closeMenu = heard;
+    return () => {
+      if (native.closeMenu === heard) native.closeMenu = orig;
+    };
+  }
+
   // yOffset: positive = down.
   openMenu(
     trigger: HTMLElement,
@@ -3154,15 +3092,20 @@ export class WrotView extends ItemView {
 
     let stopTracking: (() => void) | null = null;
     let stopFitting: (() => void) | null = null;
+    const stopListening = this.onNativeMenuClose(menu, () => {
+      trigger.toggleClass("wrot-toolbar-active", this.schedulePickerAnchor === trigger);
+    });
 
     menu.onHide(() => {
+      stopListening();
       stopTracking?.();
       stopTracking = null;
       stopFitting?.();
       stopFitting = null;
       // On mobile an older menu finishes closing late; only the current menu clears the trigger's light.
       if (this.currentMenu === menu) {
-        trigger.toggleClass("wrot-toolbar-active", false);
+        // A calendar opened from the menu is up by now and keeps the light.
+        trigger.toggleClass("wrot-toolbar-active", this.schedulePickerAnchor === trigger);
         this.currentMenu = null;
         onHide?.();
       }
@@ -3194,7 +3137,7 @@ export class WrotView extends ItemView {
       };
     }
 
-    if (alignRight && menuDom) {
+    if (alignRight && menuDom?.isConnected) {
       const host = trigger.closest(".wrot-input-area") ?? trigger;
       // How wide the menu is only becomes known once it is up, so the edges are matched
       // afterwards. Clamped at the window edge, which a wide menu on a narrow pane reaches.

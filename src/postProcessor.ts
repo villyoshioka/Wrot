@@ -92,8 +92,8 @@ function highlightAllWrBlocks(el: HTMLElement, plugin: WrotPlugin, parent: Compo
     const text = code.textContent || "";
     if (!text.trim()) return;
 
-    const parentBlock = code.closest(".block-language-wr") || code.closest("pre");
-    if (parentBlock?.instanceOf(HTMLElement)) {
+    const parentBlock = code.closest<HTMLElement>(".block-language-wr") || code.closest("pre");
+    if (parentBlock) {
       applyTagRuleClass(parentBlock, codeEl, plugin);
     }
 
@@ -260,13 +260,9 @@ function applyTagRuleClass(block: HTMLElement, code: HTMLElement, plugin: WrotPl
   const container = block.parentElement;
   const targets: HTMLElement[] = [block];
   if (container) {
-    container.querySelectorAll(".code-block-flair, .copy-code-button").forEach((el) => {
-      if (el.instanceOf(HTMLElement)) targets.push(el);
-    });
+    container.querySelectorAll<HTMLElement>(".code-block-flair, .copy-code-button").forEach((el) => targets.push(el));
   }
-  block.querySelectorAll(".code-block-flair, .copy-code-button").forEach((el) => {
-    if (el.instanceOf(HTMLElement)) targets.push(el);
-  });
+  block.querySelectorAll<HTMLElement>(".code-block-flair, .copy-code-button").forEach((el) => targets.push(el));
 
   targets.forEach(stripRuleClasses);
 

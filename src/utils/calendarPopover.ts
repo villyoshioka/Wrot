@@ -6,9 +6,10 @@ declare const moment: typeof import("moment");
 type Moment = ReturnType<typeof moment>;
 
 interface CalendarPopoverOptions {
-  // An element aligns the popover's right edge; a caret point aligns its left edge and caps its height.
+  // An element aligns the popover's right edge; a caret point aligns its left edge.
   anchor: HTMLElement | (() => { left: number; bottom: number });
   // Element whose right edge the popover's right edge meets, when that is not the anchor's.
+  // With this or a caret point the height is capped to the room below, scrolling inside.
   alignTo?: HTMLElement;
   // Parent that actually hosts the popover (view body = wrot-container). Placed inside
   // the anchor it would overflow the sidebar when the button sits at the right edge.
@@ -24,9 +25,9 @@ interface CalendarPopoverOptions {
 export interface CalendarPopoverHandle {
   close: () => void;
   // The popover is placed against the anchor's position at the time. Call this after
-  // moving the anchor — scrolling the list under it — to place it again.
-  reposition: () => void;
-  el: HTMLElement;
+  // moving the anchor — scrolling the list under it — to place it again. Returns how far
+  // the popover runs past the room below; zero or less when it fits.
+  reposition: () => number;
 }
 
 const GRID_CELLS = 6 * 7; // fixed 6 weeks so the height never changes per month
@@ -41,16 +42,23 @@ export function openCalendarPopover(
   const popover = container.createDiv({ cls: "wrot-calendar-popover" });
 
   const GAP = 4;
-  const EDGE = 8; // min margin from container edges
-  const positionPopover = () => {
+  const EDGE = 8; // min margin from container edges; the popover's max-width leaves the same
+  const positionPopover = (): number => {
+    // An anchor dropped by a redraw has no box to follow; the popover stays where it was.
+    if (anchor instanceof HTMLElement && !anchor.isConnected) return 0;
     const a = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor();
     const c = container.getBoundingClientRect();
-    // If wider than the container, shrink the popover itself; cells stretch via CSS grid.
-    popover.style.maxWidth = `${c.width - EDGE * 2}px`;
     const w = popover.offsetWidth;
     const top = a.bottom - c.top + GAP;
-    if (!(anchor instanceof HTMLElement)) {
-      popover.style.maxHeight = `${c.bottom - EDGE - a.bottom - GAP}px`;
+    // On phones Obsidian's floating bars cover the bottom: by the container's padding in a native
+    // sidebar, by the margin the stylesheet gives the popover in the main area.
+    const covered = Math.max(
+      parseFloat(getComputedStyle(container).paddingBottom),
+      parseFloat(getComputedStyle(popover).marginBottom)
+    );
+    const limit = c.bottom - Math.max(EDGE, covered);
+    if (alignTo || !(anchor instanceof HTMLElement)) {
+      popover.style.maxHeight = `${Math.max(0, limit - a.bottom - GAP)}px`;
     }
     const maxLeft = c.width - w - EDGE;
     let left = "right" in a
@@ -60,6 +68,7 @@ export function openCalendarPopover(
     if (left < EDGE) left = EDGE;
     popover.style.top = `${top}px`;
     popover.style.left = `${left}px`;
+    return popover.getBoundingClientRect().bottom - limit;
   };
   // Don't let clicks bubble to the anchor: its toggle handler would see "already
   // open → close", so pressing a nav arrow would close the popover.
@@ -84,8 +93,9 @@ export function openCalendarPopover(
   const close = () => {
     if (closed) return;
     closed = true;
-    activeDocument.removeEventListener("pointerdown", onOutside, true);
-    activeDocument.removeEventListener("keydown", onKeydown, true);
+    resize.disconnect();
+    container.doc.removeEventListener("pointerdown", onOutside, true);
+    container.doc.removeEventListener("keydown", onKeydown, true);
     popover.remove();
     onClose();
   };
@@ -241,8 +251,15 @@ export function openCalendarPopover(
   render();
   positionPopover();
 
-  activeDocument.addEventListener("pointerdown", onOutside, true);
-  activeDocument.addEventListener("keydown", onKeydown, true);
+  // The keyboard sliding away gives room back without moving the anchor. Taken from the container's
+  // own window: on phones with the native interface the sidebar is a document of its own.
+  const resize = new (container.win as typeof window).ResizeObserver(() => {
+    positionPopover();
+  });
+  resize.observe(container);
 
-  return { close, reposition: positionPopover, el: popover };
+  container.doc.addEventListener("pointerdown", onOutside, true);
+  container.doc.addEventListener("keydown", onKeydown, true);
+
+  return { close, reposition: positionPopover };
 }

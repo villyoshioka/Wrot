@@ -1,5 +1,25 @@
 # Release Notes
 
+## 3.9.0 - 2026-12-24
+
+### Important Changes
+
+- Raised the minimum required version to Obsidian 1.16.2.
+
+### Updates
+
+- Updated dependencies
+
+### Improvements
+
+- Added support for the native menus and sidebars of Obsidian 1.16 on phones
+- Dates for "Pin later" and `@date` are now picked from a calendar on all devices
+- Renaming a tag now updates its tag rule too
+- "Hidden hours" in tag rules can now be set to the minute
+- Changing "Position" in the settings now opens Wrot in the chosen place even if it was closed
+
+---
+
 ## 3.8.0 - 2026-12-20
 
 ### Updates

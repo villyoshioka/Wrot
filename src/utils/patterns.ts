@@ -79,6 +79,15 @@ export function normalizeTag(tag: string): string {
   return tag.replace(/^#/, "").toLowerCase().trim();
 }
 
+/** `tag` after `from` is renamed to `to`, nested tags included; null when the rename leaves it alone. */
+export function renamedTag(tag: string, from: string, to: string): string | null {
+  const old = normalizeTag(from);
+  const norm = normalizeTag(tag);
+  if (norm !== old && !norm.startsWith(`${old}/`)) return null;
+  const rest = tag.split("/").slice(old.split("/").length);
+  return [to.trim().replace(/^#/, ""), ...rest].join("/");
+}
+
 // No String.raw: any tagged template stops V8 caching the plugin's eval, slowing startup.
 
 /** Body of a quote-card marker: a link to a memo's block id. */

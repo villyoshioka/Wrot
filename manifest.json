@@ -1,8 +1,8 @@
 {
   "id": "wrot",
   "name": "Wrot",
-  "version": "3.8.0",
-  "minAppVersion": "1.14.4",
+  "version": "3.9.0",
+  "minAppVersion": "1.16.2",
   "description": "Log your day the way you'd post a tweet.",
   "author": "Vill Yoshioka",
   "authorUrl": "https://github.com/villyoshioka",

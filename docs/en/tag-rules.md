@@ -24,6 +24,7 @@ Each rule is a pair of a **target tag** and the **colors to apply**.
 Enter the name of the tag whose color you want to change. The leading `#` is optional.
 
 - Example: If you enter `journal`, posts containing `#journal` are targeted.
+- When you rename a tag in Obsidian, the tag in your posts and in its rule changes too. This doesn't apply when "Tag integration" is off or to tags with "Exclude from tag integration" turned on.
 
 ### Base Colors (Background and Text)
 
@@ -70,11 +71,11 @@ Turn on **"Hide from timeline"** in a rule to hide posts with that tag from the 
 
 ### Hidden Hours
 
-When "Hide from timeline" is on, **"Hidden hours"** appears below it, where you can set the hours.
+When "Hide from timeline" is on, **"Hidden hours"** appears below it, where you can set the hours to the minute.
 
 - Posts are hidden from the timeline only during the set hours, and shown at other times.
-- The hours are checked against the current time. Even with the timeline open, posts are hidden or shown when the start or end time comes.
-- If the start is later than the end (for example, `22:00–5:59`), the hours run past midnight.
+- The hours are checked against the current time. Even with the timeline open, posts are hidden when the start time comes and shown again once the end time has passed.
+- If the start is later than the end (for example, `22:30–6:15`), the hours run past midnight.
 - The default is `0:00–23:59`, which hides posts all day. The reset button on the right returns the hours to this default.
 
 ---

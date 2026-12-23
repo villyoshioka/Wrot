@@ -39,12 +39,10 @@ Type `@now` at the start of a line or right after a space, then press Space or `
 
 ## Pick a Date (@date)
 
-Type `@date` at the start of a line or right after a space, then press Space or `Enter` to open the date picker. When you pick a date, `@date` is replaced with that date, followed by a space. The date uses the same format as "Header date format" in the settings (for example, `November 24, 2026`).
+Type `@date` at the start of a line or right after a space, then press Space or `Enter`, and a calendar appears below where you're typing. When you pick a date, `@date` is replaced with that date, followed by a space. The date uses the same format as "Header date format" in the settings (for example, `November 24, 2026`).
 
-- Typing `@d` shows `@date` as a suggestion. Choosing it opens the date picker.
-- On phones and tablets, a wheel appears. Turn it to the date you want, then tap the date shown below it to insert it.
-- On desktop, a calendar appears below where you're typing. Click a date to insert it.
-- The picker starts at today's date. You can pick past dates too.
+- Typing `@d` shows `@date` as a suggestion. Choosing it opens the calendar.
+- The calendar starts at today's date. You can pick past dates too.
 - If you close it without picking a date, `@date` is treated as plain text. On desktop, typing or deleting text while the calendar is open also closes it.
 - Pressing `Ctrl + Z` / `Cmd + Z` right after it turns into a date brings back `@date`.
 

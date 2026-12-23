@@ -677,7 +677,7 @@ function paintComposing(view: EditorView): void {
   }
   const start = view.domAtPos(span.from, 1);
   const end = view.domAtPos(span.to, -1);
-  const line = (start.node.instanceOf(Element) ? start.node : start.node.parentElement)?.closest(".cm-line");
+  const line = (start.node.nodeType === Node.ELEMENT_NODE ? (start.node as Element) : start.node.parentElement)?.closest(".cm-line");
   if (line) view.dom.style.setProperty("--wrot-composing-color", getComputedStyle(line).color);
   const range = view.dom.ownerDocument.createRange();
   range.setStart(start.node, start.offset);

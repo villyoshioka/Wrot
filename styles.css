@@ -145,6 +145,8 @@ body.wrot-font-follow .wrot-nav-btn .svg-icon {
   position: absolute;
   z-index: 50;
   width: max-content;
+  /* Narrowed here rather than from JS: on iOS the weeks keep the row height of the wider first layout and spread apart. */
+  max-width: calc(100% - 16px);
   padding: 8px;
   background: var(--wrot-bg-color, #f8f8f8);
   border: 1px solid rgba(var(--mono-rgb-100), 0.12);
@@ -1031,6 +1033,7 @@ body .wrot-submit-btn.wrot-submit-active {
     stop-color: var(--text-accent);
   }
 
+  body.wrot-submit-gradient .wrot-input-toolbar .wrot-format-btn.mobile-tap .svg-icon,
   body.wrot-submit-gradient .wrot-input-toolbar .wrot-toolbar-btn.wrot-toolbar-active .svg-icon,
   body.wrot-submit-gradient .wrot-input-toolbar.wrot-toolbar-editing .wrot-format-btn .svg-icon,
   body.wrot-submit-gradient .wrot-input-toolbar .wrot-toolbar-commit-btn .svg-icon {
@@ -2049,12 +2052,20 @@ body .wrot-menu-btn:active {
   stroke: var(--text-muted);
 }
 
+/* mobile-tap is Obsidian's: on from the touch itself, off shortly after. It lights the 3-dot
+   buttons at once, whichever kind of menu follows. After the :active dimming, which it replaces. */
+body .wrot-format-btn.mobile-tap,
+body .wrot-menu-btn.mobile-tap {
+  opacity: 1;
+}
+
 /* Follow Obsidian's UI font size but never shrink below default (14px / 14px baseline = 1.0) */
 body.wrot-font-follow .wrot-menu-btn .svg-icon {
   width: max(14px, var(--wrot-font-text));
   height: max(14px, var(--wrot-font-text));
 }
 
+body .wrot-menu-btn.mobile-tap .svg-icon:not(#x),
 body .wrot-menu-btn.wrot-toolbar-active .svg-icon:not(#x) {
   /* Beat Obsidian's default SVG color/stroke rules with ID-level specificity */
   color: var(--text-accent);
@@ -2086,77 +2097,6 @@ body.wrot-font-follow .wrot-pin-indicator .svg-icon {
 
 .wrot-pin-indicator-filled .svg-icon {
   fill: currentColor;
-}
-
-.wrot-menu .wrot-menu-drum {
-  padding: 2px 6px 6px;
-}
-
-.wrot-drum-row {
-  display: flex;
-  gap: 4px;
-  position: relative;
-}
-
-.wrot-drum-row::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 28px;
-  transform: translateY(-50%);
-  border-radius: 6px;
-  background: rgba(var(--mono-rgb-100), 0.06);
-  pointer-events: none;
-}
-
-.wrot-drum-col {
-  height: 140px; /* five rows of 28px: one at rest, two visible either side */
-  overflow-y: auto;
-  /* Keeps a roll that reaches the floor from handing the rest of its momentum to
-     the menu behind it. */
-  overscroll-behavior: contain;
-  scroll-snap-type: y mandatory;
-  scrollbar-width: none;
-  text-align: center;
-  flex: 1;
-}
-
-.wrot-drum-col::-webkit-scrollbar {
-  display: none;
-}
-
-.wrot-drum-col-year {
-  flex: 1.3; /* four digits against one or two elsewhere */
-}
-
-.wrot-drum-item {
-  height: 28px;
-  line-height: 28px;
-  scroll-snap-align: center;
-  font-size: var(--wrot-font-ui-small);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.wrot-drum-item-disabled {
-  color: var(--text-faint);
-}
-
-/* Half the visible height at each end, so the first and last rows can reach the band. */
-.wrot-drum-pad {
-  height: 56px;
-}
-
-/* The top run-up doubles as the window on to the days already gone: they sit at its
-   bottom edge, just above the band, and the drum stops before it can reach them. */
-.wrot-drum-pad-top {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  overflow: hidden;
-  flex: none;
 }
 
 /* Obsidian menus keep a fixed UI size; under follow-font ours track the text size
@@ -2237,12 +2177,18 @@ body .language-wr {
 
 /* Live Preview: code block lines */
 body .wrot-codeblock-line {
+  /* The same inset as the card in Reading view; Obsidian's own is wider. */
+  --code-padding-x: 16px;
   background-color: var(--wrot-bg-color, #f8f8f8);
 }
 
 /* Body lines clear the ~28px flair; the end line holds the media widget and gets no right padding. */
 body .wrot-codeblock-line:not(.HyperMD-codeblock-end):not(#x) {
   padding-right: 32px;
+}
+
+body .wrot-codeblock-line.HyperMD-codeblock-end:not(#x) {
+  padding-right: 0;
 }
 
 body div.block-language-wr {
@@ -2281,7 +2227,7 @@ body .block-language-wr pre:not(#x) {
   margin: 0;
 }
 
-/* RV: padding-top clears the 32px copy button pinned at top:0 right:0. */
+/* RV: padding-top clears the copy button in the top right corner. */
 body pre.language-wr:not(#x) {
   padding-top: 32px;
   padding-bottom: 32px;
@@ -2292,9 +2238,9 @@ body pre.language-wr:not(#x) {
 /* RV button is transparent, so the default wide padding (~20px/side) makes the
    icon float away from the block edge; narrow it so it hugs the corner. */
 body pre.language-wr .copy-code-button:not(#x) {
-  right: 0px;
-  padding-left: 6px;
-  padding-right: 6px;
+  top: 6px;
+  right: 6px;
+  padding: 6px;
 }
 
 /* wrot-rv-rich-tail is set in postProcessor; a :has() selector here triggered the performance warning. */
@@ -2525,6 +2471,10 @@ body .wrot-lp-media.wrot-has-link {
 /* Mobile adjustments */
 .is-mobile .wrot-container {
   padding: 6px 12px;
+  /* Obsidian fades the top edge of a sidebar view under its native interface. The timeline scrolls inside this one, so the fade would only wash out the date bar. */
+  --sidebar-edge-fade: 0px;
+  /* No double-tap zoom, so iOS has no second tap to wait for before it reports the first. */
+  touch-action: manipulation;
 }
 
 .is-mobile .wrot-date-nav {
@@ -2572,6 +2522,11 @@ body.is-mobile .wrot-calendar-btn.wrot-toolbar-active:hover:not(#x#y#z) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* No room is taken; calendarPopover.ts reads it as the height the floating navigation bar covers. */
+.is-phone .mod-root .wrot-calendar-popover {
+  margin-bottom: var(--view-bottom-spacing, 0px);
 }
 
 body.is-mobile .wrot-calendar-day {
@@ -2724,7 +2679,7 @@ body:not(.wrot-font-follow).is-mobile .wrot-timestamp {
 
 .is-mobile .wrot-list {
   gap: 10px;
-  padding-bottom: 16px;
+  padding-bottom: calc(16px + var(--wrot-list-floor, 0px));
 }
 
 /* Mobile OGP card: :hover sticks after a tap, so show the PC hover color only
@@ -2804,31 +2759,6 @@ body.is-mobile .wrot-settings input[type="color"]::-webkit-color-swatch {
   gap: 12px;
 }
 
-/* Desktop lists switch toggles to the small size variables; :not() outranks that rule to restore the regular ones. */
-body:not(.is-mobile) .wrot-settings .wrot-tag-rule-group .checkbox-container:not(#x) {
-  width: var(--toggle-width);
-  height: calc(var(--toggle-thumb-height) + var(--toggle-border-width) * 2);
-}
-
-body:not(.is-mobile) .wrot-settings .wrot-tag-rule-group .checkbox-container:not(#x)::after {
-  width: var(--toggle-thumb-width);
-  height: var(--toggle-thumb-height);
-  margin: var(--toggle-border-width) 0 0 0;
-  transform: translate3d(var(--toggle-border-width), 0, 0);
-}
-
-body:not(.is-mobile) .wrot-settings .wrot-tag-rule-group .checkbox-container.is-enabled:not(#x)::after {
-  transform: translate3d(calc(var(--toggle-width) - var(--toggle-thumb-width) - var(--toggle-border-width)),
-      0,
-      0);
-}
-
-body:not(.is-mobile) .wrot-settings .wrot-tag-rule-group .checkbox-container:active:not(#x)::after {
-  width: calc(var(--toggle-thumb-width) + var(--toggle-border-width) * 4);
-  height: calc(var(--toggle-thumb-height) + var(--toggle-border-width) * 4);
-  margin-top: calc(var(--toggle-border-width) * -1);
-}
-
 /* Scrolling to a freshly added rule on mobile: the settings page keeps a bar fixed across
    the top, so a group aligned to the very top would put its number row underneath it. */
 body.is-mobile .wrot-settings .wrot-tag-rule-group {
@@ -2844,7 +2774,15 @@ body.is-mobile .wrot-settings .wrot-tag-rule-group {
   cursor: not-allowed;
 }
 
+/* Carries .dropdown because Obsidian, themes and snippets style that but not time inputs; only the arrows go. */
+.wrot-settings input[type="time"].dropdown {
+  padding: var(--input-padding);
+  background-image: none;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The disabled attribute alone still lets a tap open the picker on mobile. */
+.wrot-settings input[type="time"]:disabled,
 .wrot-settings select:disabled {
   pointer-events: none;
   opacity: 0.35;
