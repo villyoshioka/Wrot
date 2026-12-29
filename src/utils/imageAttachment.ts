@@ -83,6 +83,8 @@ export async function saveImageToVault(
 }
 
 const SHRINK_MAX_EDGE = 2048;
+// iOS leaves a canvas of more than about 16.7 million pixels blank, and a photo can have more.
+const HEIC_MAX_EDGE = 4096;
 const SHRINK_QUALITY = 0.85;
 
 function hasAlpha(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
@@ -115,14 +117,26 @@ async function isAnimated(file: File): Promise<boolean> {
   return false;
 }
 
+/** iPhone photos picked as plain files stay in this format, which most other devices cannot show. */
+function isHeic(file: File): boolean {
+  return /^image\/hei[cf]/.test(file.type);
+}
+
+/** What has to be done to a picked image before it is saved; null when it can go in as it is. */
+export function prepareImage(file: File, shrink: boolean): Promise<File> | null {
+  if (shrink) return shrinkImage(file, SHRINK_MAX_EDGE);
+  return isHeic(file) ? shrinkImage(file, HEIC_MAX_EDGE) : null;
+}
+
 /**
- * Redraws the image at most SHRINK_MAX_EDGE on its long side and re-encodes it as WebP.
+ * Redraws the image at most `maxEdge` on its long side and re-encodes it as WebP.
  * WebKit cannot encode WebP and silently hands back a PNG instead, so the returned type is
  * checked; there the fallback is JPEG for opaque images and PNG when there is transparency.
  * Redrawing drops EXIF and other embedded data. Returns the original when it is a GIF/SVG
- * (animation, vectors), when the output would not be smaller, or when anything fails.
+ * (animation, vectors), when the output would not be smaller (HEIC is converted all the same),
+ * or when anything fails.
  */
-export async function shrinkImage(file: File): Promise<File> {
+async function shrinkImage(file: File, maxEdge: number): Promise<File> {
   if (!isImageFile(file) || file.type === "image/gif" || file.type === "image/svg+xml") {
     return file;
   }
@@ -130,7 +144,7 @@ export async function shrinkImage(file: File): Promise<File> {
   try {
     if (await isAnimated(file)) return file;
     bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, SHRINK_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
     const canvas = createEl("canvas");
@@ -146,7 +160,7 @@ export async function shrinkImage(file: File): Promise<File> {
       const alpha = file.type === "image/jpeg" ? false : hasAlpha(ctx, width, height);
       blob = alpha ? await encode("image/png") : await encode("image/jpeg", SHRINK_QUALITY);
     }
-    if (!blob || blob.size >= file.size) return file;
+    if (!blob || (blob.size >= file.size && !isHeic(file))) return file;
     return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.${MIME_TO_EXT[blob.type]}`, {
       type: blob.type,
     });

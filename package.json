@@ -1,6 +1,6 @@
 {
   "name": "wrot",
-  "version": "3.9.0",
+  "version": "3.10.0",
   "description": "Log your day the way you'd post a tweet.",
   "type": "module",
   "scripts": {

@@ -15,6 +15,9 @@ import { blendColor, readThemeColor } from "./utils/color";
 import { HEX_COLOR_RE } from "./utils/patterns";
 import { dailyNoteTemplateFile } from "./utils/dailyNote";
 import { listTemplateHeadings } from "./utils/postHeading";
+import { formatPlace, parsePlace, placeOfTimeZone, sunTimes } from "./utils/sky";
+
+declare const moment: typeof import("moment");
 
 export interface SubColorScope {
   buttons?: boolean;
@@ -25,6 +28,7 @@ export interface SubColorScope {
 
 export interface TagColorRule {
   tag: string;
+  // Empty follows ordinary posts (see WrotPlugin.postColors); the text only does while the background does.
   bgColor: string;
   textColor: string;
   accentColor?: string;
@@ -190,9 +194,13 @@ export interface WrotSettings {
   postLinkTarget: "timeline" | "note";
   tagColorRulesEnabled: boolean;
   tagColorRules: TagColorRule[];
+  ruleColorsReleased: ("light" | "dark")[];
   followObsidianFontSize: boolean;
   submitGradient: boolean;
   submitGradientMode: "auto" | "light" | "dark";
+  skyColors: boolean;
+  // "latitude/longitude" to a tenth of a degree; empty goes by the time zone.
+  skyPlace: string;
   // A heading line from the daily note template, as written; "" files posts at the end.
   postHeading: string;
   postHeadingNoticed: boolean;
@@ -247,9 +255,12 @@ export const DEFAULT_SETTINGS: WrotSettings = {
   postLinkTarget: "timeline",
   tagColorRulesEnabled: false,
   tagColorRules: [],
+  ruleColorsReleased: [],
   followObsidianFontSize: false,
   submitGradient: false,
   submitGradientMode: "auto",
+  skyColors: false,
+  skyPlace: "",
   postHeading: "",
   postHeadingNoticed: false,
   showPostDelete: false,
@@ -291,6 +302,13 @@ function desc(text: string): string | DocumentFragment {
 
 function pickerInputEl(picker: ColorComponent): HTMLInputElement {
   return (picker as unknown as { colorPickerEl: HTMLInputElement }).colorPickerEl;
+}
+
+// ColorComponent.setValue reports the color to onChange as if it had been picked, which would
+// store it again right after a reset.
+function showColor(picker: ColorComponent, color: string): void {
+  const el = pickerInputEl(picker);
+  if (el) el.value = color;
 }
 
 /** One tag-rule row in the settings UI: the values it shows and the writes each control makes. */
@@ -363,6 +381,11 @@ export class WrotSettingTab extends PluginSettingTab {
         this.refreshDomState();
       },
       submitGradientMode: () => this.plugin.applySubmitGradient(),
+      skyColors: () => {
+        this.plugin.repaintSky();
+        // The place row is only offered while the colors are on.
+        this.refreshDomState();
+      },
       calendarDayShape: () => this.plugin.applyCalendarDayShape(),
       checkStrikethrough: () => {
         this.plugin.refreshViews();
@@ -437,40 +460,32 @@ export class WrotSettingTab extends PluginSettingTab {
     await this.plugin.saveSettings();
   }
 
-  private isDarkTheme(): boolean {
-    return activeDocument.body.classList.contains("theme-dark");
+  private ruleBg(rule: TagColorRule): string {
+    return HEX_COLOR_RE.test(rule.bgColor) ? rule.bgColor : this.plugin.postColors().bg;
   }
 
-  private defaultRuleBg(): string {
-    return this.plugin.paletteColor(this.isDarkTheme() ? "bgColorDark" : "bgColorLight");
+  private ruleText(rule: TagColorRule): string {
+    return HEX_COLOR_RE.test(rule.textColor) ? rule.textColor : this.plugin.postColors().text;
   }
 
-  private defaultRuleText(): string {
-    return this.plugin.paletteColor(this.isDarkTheme() ? "textColorDark" : "textColorLight");
+  // Text left to follow light and dark would vanish on a background that stays, so the two part
+  // from ordinary posts together, and go back together unless the text was picked.
+  private setRuleBg(rule: TagColorRule, color: string): void {
+    if (color) rule.textColor = this.ruleText(rule);
+    else if (this.plugin.isPostColor("text", rule.textColor)) rule.textColor = "";
+    rule.bgColor = color;
   }
 
-  // A rule still carrying the light-theme default under a dark theme is treated as unset,
-  // so a fresh rule starts from the colour the user actually sees.
-  private resolveRuleBg(value: string): string {
-    const isLightDefault = value === FIXED_PALETTE.bgColorLight;
-    return HEX_COLOR_RE.test(value) && !(this.isDarkTheme() && isLightDefault)
-      ? value
-      : this.defaultRuleBg();
-  }
-
-  private resolveRuleText(value: string): string {
-    const isLightDefault = value === FIXED_PALETTE.textColorLight;
-    return HEX_COLOR_RE.test(value) && !(this.isDarkTheme() && isLightDefault)
-      ? value
-      : this.defaultRuleText();
+  private setRuleText(rule: TagColorRule, color: string): void {
+    rule.textColor = color || (rule.bgColor ? this.plugin.postColors().text : "");
   }
 
   private defaultAccent(): string {
-    return readThemeColor(activeDocument, "--text-accent") ?? this.defaultRuleText();
+    return readThemeColor(this.plugin.mainDoc, "--text-accent") ?? this.plugin.postColors().text;
   }
 
   private defaultSub(rule: TagColorRule): string {
-    return blendColor(this.resolveRuleText(rule.textColor), this.resolveRuleBg(rule.bgColor), 0.45);
+    return blendColor(this.ruleText(rule), this.ruleBg(rule), 0.45);
   }
 
   private isSubCustomized(rule: TagColorRule): boolean {
@@ -545,7 +560,7 @@ export class WrotSettingTab extends PluginSettingTab {
             btn.setIcon("reset").onClick(async () => {
               if (options.onReset) await options.onReset();
               else await options.write(options.resetValue());
-              picker.setValue(options.read());
+              showColor(picker, options.read());
             })
           );
       },
@@ -626,6 +641,7 @@ export class WrotSettingTab extends PluginSettingTab {
         settings[key] = value;
         await this.plugin.saveSettings();
         this.plugin.applyBgColor();
+        this.plugin.applyTagColorRules();
       },
       resetValue: () => "",
     });
@@ -657,6 +673,12 @@ export class WrotSettingTab extends PluginSettingTab {
             },
           },
         },
+        {
+          name: t("settings.item.skyColors.name"),
+          desc: desc(t("settings.item.skyColors.desc")),
+          control: { type: "toggle", key: "skyColors" },
+        },
+        this.skyPlaceRow(),
         this.textWithReset({
           name: t("settings.item.submitLabel.name"),
           desc: t("settings.item.submitLabel.desc"),
@@ -846,6 +868,65 @@ export class WrotSettingTab extends PluginSettingTab {
     };
   }
 
+  // Rendered by hand: today's sunrise and sunset under the field show whether the place was read as meant.
+  private skyPlaceRow(): SettingDefinition {
+    const settings = this.plugin.settings;
+    const name = t("settings.item.skyPlace.name");
+    const rowDesc = t("settings.item.skyPlace.desc");
+    return {
+      name,
+      desc: desc(rowDesc),
+      visible: () => settings.skyColors,
+      render: (setting: Setting) => {
+        setting.setName(name).setDesc(desc(rowDesc)).setClass("wrot-text-input-row");
+        const result = setting.descEl.createDiv({ cls: "wrot-sky-times", attr: { "aria-live": "polite" } });
+        const describe = (text: string): string => {
+          const place = text.trim() ? parsePlace(text) : placeOfTimeZone();
+          if (!place) return t("settings.item.skyPlace.invalid");
+          const times = sunTimes(moment().startOf("day").valueOf(), place);
+          if (!times) return t("settings.item.skyPlace.noTimes");
+          return t("settings.item.skyPlace.times", {
+            rise: moment(times.rise).format("LT"),
+            set: moment(times.set).format("LT"),
+          });
+        };
+        const write = async (text: string): Promise<void> => {
+          result.setText(describe(text));
+          const place = parsePlace(text);
+          // Text that cannot be read keeps the last place while it is still being typed.
+          if (text.trim() && !place) return;
+          const stored = place ? formatPlace(place) : "";
+          if (stored === settings.skyPlace) return;
+          settings.skyPlace = stored;
+          this.plugin.repaintSky();
+          await this.plugin.saveSettings();
+        };
+        let field: TextComponent;
+        setting
+          .addText((text) => {
+            field = text;
+            // Coordinates of Tokyo as an example, not UI prose.
+            const example = "35.7/139.8";
+            text.setPlaceholder(example).setValue(settings.skyPlace).onChange(write);
+            // Shows what was kept, rounded, in place of what was pasted.
+            text.inputEl.addEventListener("blur", () => {
+              if (parsePlace(text.getValue())) text.setValue(settings.skyPlace);
+            });
+            text.inputEl.addEventListener("keydown", (e) => {
+              if (e.key === "Enter" && !e.isComposing) text.inputEl.blur();
+            });
+          })
+          .addExtraButton((btn) =>
+            btn.setIcon("reset").onClick(async () => {
+              field.setValue("");
+              await write("");
+            })
+          );
+        result.setText(describe(settings.skyPlace));
+      },
+    };
+  }
+
   private resetToolbarRow(): SettingDefinition {
     return {
       name: t("settings.item.resetToolbar.name"),
@@ -1018,8 +1099,8 @@ export class WrotSettingTab extends PluginSettingTab {
     const newIndex = this.plugin.settings.tagColorRules.length;
     this.plugin.settings.tagColorRules.push({
       tag: "",
-      bgColor: this.defaultRuleBg(),
-      textColor: this.defaultRuleText(),
+      bgColor: "",
+      textColor: "",
     });
     this.unlockedRules.clear();
     this.unlockedRules.add(newIndex);
@@ -1049,8 +1130,7 @@ export class WrotSettingTab extends PluginSettingTab {
             kind: "reset" as const,
             handler: async () => {
               rule.tag = "";
-              rule.bgColor = this.defaultRuleBg();
-              rule.textColor = this.defaultRuleText();
+              rule.bgColor = rule.textColor = "";
               delete rule.accentColor;
               delete rule.subColor;
               delete rule.subColorScope;
@@ -1094,12 +1174,13 @@ export class WrotSettingTab extends PluginSettingTab {
         this.plugin.graphTags.rebuild();
       },
       onBgChange: async (v) => {
-        rule.bgColor = v;
+        this.setRuleBg(rule, v);
         await this.plugin.saveTagRules();
         this.plugin.applyTagColorRules();
+        if (this.plugin.settings.skyColors) this.plugin.repaintSky(false);
       },
       onFgChange: async (v) => {
-        rule.textColor = v;
+        this.setRuleText(rule, v);
         await this.plugin.saveTagRules();
         this.plugin.applyTagColorRules();
       },
@@ -1167,19 +1248,13 @@ export class WrotSettingTab extends PluginSettingTab {
   }
 
   private buildPlaceholderRule(host: HTMLElement): void {
-    const placeholderBg = this.defaultRuleBg();
-    const placeholderText = this.defaultRuleText();
-    const placeholder: TagColorRule = {
-      tag: "",
-      bgColor: placeholderBg,
-      textColor: placeholderText,
-    };
+    const placeholder: TagColorRule = { tag: "", bgColor: "", textColor: "" };
 
     const promoteIfNeeded = async () => {
       const touched =
         placeholder.tag.trim() !== "" ||
-        placeholder.bgColor !== placeholderBg ||
-        placeholder.textColor !== placeholderText ||
+        placeholder.bgColor !== "" ||
+        placeholder.textColor !== "" ||
         placeholder.accentColor !== undefined ||
         placeholder.subColor !== undefined ||
         placeholder.noIntegration === true ||
@@ -1204,11 +1279,11 @@ export class WrotSettingTab extends PluginSettingTab {
         await promoteIfNeeded();
       },
       onBgChange: async (v) => {
-        placeholder.bgColor = v;
+        this.setRuleBg(placeholder, v);
         await promoteIfNeeded();
       },
       onFgChange: async (v) => {
-        placeholder.textColor = v;
+        this.setRuleText(placeholder, v);
         await promoteIfNeeded();
       },
       onAccentChange: async (v) => {
@@ -1335,27 +1410,52 @@ export class WrotSettingTab extends PluginSettingTab {
       });
 
     let bgPickerEl: HTMLInputElement | null = null;
+    let bgResetBtnEl: HTMLElement | null = null;
+    let fgPicker: ColorComponent;
+    let bgPicker: ColorComponent;
     new Setting(groupEl)
       .setName(t("settings.tagRule.bg.name"))
       .setDesc(desc(t("settings.tagRule.bg.desc")))
       .setClass("wrot-reverse-controls")
       .addColorPicker((picker) => {
+        bgPicker = picker;
         bgPickerEl = pickerInputEl(picker);
-        picker.setValue(this.resolveRuleBg(initial.bgColor)).onChange(async (v) => {
+        picker.setValue(this.ruleBg(initial)).onChange(async (v) => {
           await onBgChange(v);
+          syncSubDefault();
+        });
+      })
+      .addExtraButton((btn) => {
+        bgResetBtnEl = btn.extraSettingsEl;
+        btn.setIcon("reset").onClick(async () => {
+          if (!isUnlocked()) return;
+          await onBgChange("");
+          showColor(bgPicker, this.ruleBg(initial));
+          showColor(fgPicker, this.ruleText(initial));
           syncSubDefault();
         });
       });
 
     let fgPickerEl: HTMLInputElement | null = null;
+    let fgResetBtnEl: HTMLElement | null = null;
     new Setting(groupEl)
       .setName(t("settings.tagRule.fg.name"))
       .setDesc(desc(t("settings.tagRule.fg.desc")))
       .setClass("wrot-reverse-controls")
       .addColorPicker((picker) => {
+        fgPicker = picker;
         fgPickerEl = pickerInputEl(picker);
-        picker.setValue(this.resolveRuleText(initial.textColor)).onChange(async (v) => {
+        picker.setValue(this.ruleText(initial)).onChange(async (v) => {
           await onFgChange(v);
+          syncSubDefault();
+        });
+      })
+      .addExtraButton((btn) => {
+        fgResetBtnEl = btn.extraSettingsEl;
+        btn.setIcon("reset").onClick(async () => {
+          if (!isUnlocked()) return;
+          await onFgChange("");
+          showColor(fgPicker, this.ruleText(initial));
           syncSubDefault();
         });
       });
@@ -1383,14 +1483,13 @@ export class WrotSettingTab extends PluginSettingTab {
         btn.setIcon("reset").onClick(async () => {
           if (!isUnlocked()) return;
           await onAccentChange(undefined);
-          accentPicker.setValue(this.defaultAccent());
+          showColor(accentPicker, this.defaultAccent());
         });
       });
 
     let subPicker: ColorComponent;
     let subPickerEl: HTMLInputElement | null = null;
     let subResetBtnEl: HTMLElement | null = null;
-    let suppressSubChange = false;
     new Setting(groupEl)
       .setName(t("settings.tagRule.sub.name"))
       .setDesc(desc(t("settings.tagRule.sub.desc")))
@@ -1402,7 +1501,6 @@ export class WrotSettingTab extends PluginSettingTab {
           ? (initial.subColor as string)
           : this.defaultSub(initial);
         picker.setValue(initialSub).onChange(async (v) => {
-          if (suppressSubChange) return;
           await onSubChange(v);
           renderScope();
           applyLockState();
@@ -1413,9 +1511,7 @@ export class WrotSettingTab extends PluginSettingTab {
         btn.setIcon("reset").onClick(async () => {
           if (!isUnlocked()) return;
           await onSubChange(undefined);
-          suppressSubChange = true;
-          subPicker.setValue(this.defaultSub(initial));
-          suppressSubChange = false;
+          showColor(subPicker, this.defaultSub(initial));
           renderScope();
           applyLockState();
         });
@@ -1514,9 +1610,7 @@ export class WrotSettingTab extends PluginSettingTab {
     // A default sub colour is derived from the rule's text and background, so it must be re-derived whenever either changes.
     const syncSubDefault = (): void => {
       if (this.isSubCustomized(initial)) return;
-      suppressSubChange = true;
-      subPicker.setValue(this.defaultSub(initial));
-      suppressSubChange = false;
+      showColor(subPicker, this.defaultSub(initial));
     };
 
     const renderScope = () => {
@@ -1551,7 +1645,9 @@ export class WrotSettingTab extends PluginSettingTab {
       groupEl.toggleClass("wrot-tag-rule-locked", !unlocked);
       setDisabled(tagInputEl, !unlocked);
       setDisabled(bgPickerEl, !unlocked);
+      setDisabled(bgResetBtnEl, !unlocked);
       setDisabled(fgPickerEl, !unlocked);
+      setDisabled(fgResetBtnEl, !unlocked);
       setDisabled(accentPickerEl, !unlocked);
       setDisabled(accentResetBtnEl, !unlocked);
       setDisabled(subPickerEl, !unlocked);

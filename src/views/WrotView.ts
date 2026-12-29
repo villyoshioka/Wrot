@@ -8,7 +8,8 @@ import { segmentBlocks, toTildeFences } from "../utils/blockSegmenter";
 import { QUOTE_LINK_RE, renderTextWithTagsAndUrls, renderUrlPreviews } from "../utils/urlRenderer";
 import { flashTimelineCard, invalidateMemoCache, renderQuoteCard } from "../utils/quoteCard";
 import { ensureBlockIdOnFence } from "../utils/memoWriter";
-import { isImageFile, saveImageToVault, buildEmbedLink, shrinkImage } from "../utils/imageAttachment";
+import { isImageFile, saveImageToVault, buildEmbedLink, prepareImage } from "../utils/imageAttachment";
+import { noteKeyboard, openAttachSheet, photoPlugin, readPhoto, type AttachSource, type PickedPhoto } from "../utils/attachSheet";
 import { openCalendarPopover, CalendarPopoverHandle } from "../utils/calendarPopover";
 import { openLinkPopover, LinkPopoverHandle } from "../utils/linkPopover";
 import { InlineSuggest, extractTagsForHistory, rebuildFocus, tagSource } from "../utils/tagSuggest";
@@ -229,6 +230,11 @@ export class WrotView extends ItemView {
   private pendingQuote: string | null = null;
   private quoteContainer: HTMLElement | null = null;
   private imageAddBtn: HTMLButtonElement | null = null;
+  private attachSheet: { close: () => void } | null = null;
+  /** The button the attach sheet hangs from, lit until the sheet closes. */
+  private attachAnchor: HTMLElement | null = null;
+  /** Whether the photos Obsidian's panel hands over next are for this view, not for a note. */
+  private awaitsPhotos = false;
   private submitBtnEl: HTMLButtonElement | null = null;
   private cancelBtnEl: HTMLButtonElement | null = null;
   private toolbarDoneBtnEl: HTMLButtonElement | null = null;
@@ -306,6 +312,7 @@ export class WrotView extends ItemView {
 
     // Register after the initial render to avoid refresh races.
     this.registerFileWatcher();
+    if (Platform.isIosApp) this.listenForPhotos();
 
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
@@ -359,6 +366,7 @@ export class WrotView extends ItemView {
     this.suggest = null;
     // Before the composer goes: closing hands focus back to it otherwise.
     this.linkPopover?.close(true);
+    this.attachSheet?.close();
     this.composer?.destroy();
     this.closeCalendarPopover();
     this.datePopover?.close();
@@ -866,8 +874,8 @@ export class WrotView extends ItemView {
       btn.setAttr("aria-label", t(spec.labelKey));
       btn.setAttr("data-wrot-action", spec.id);
       btn.addEventListener("mousedown", (e) => e.preventDefault());
-      // Rewriting mid-composition kills the iOS caret: force-commit, then replay. Must register first to stop the action; image skips it since its picker needs the original tap.
-      if (spec.id !== "image" && spec.id !== "schedule") {
+      // Rewriting mid-composition kills the iOS caret: force-commit, then replay. Must register first to stop the action; image skips it where its picker needs the original tap.
+      if ((spec.id !== "image" || Platform.isIosApp) && spec.id !== "schedule") {
         let replaying = false;
         btn.addEventListener("click", (e) => {
           if (!this.imeComposing || replaying || toolbarSuppressed()) return;
@@ -1344,12 +1352,128 @@ export class WrotView extends ItemView {
 
   private openImagePicker(): void {
     if (this.pendingImage) return;
+    if (Platform.isIosApp) this.openAttachSheet();
+    else this.pickImageFile("image/png, image/gif, image/jpeg");
+  }
+
+  private openAttachSheet(): void {
+    const button = this.imageAddBtn;
+    const form = this.toolbarEl?.closest<HTMLElement>(".wrot-input-area");
+    if (!button || !form) return;
+    // In the overflow menu the button is detached and has no box.
+    const anchor = button.parentElement ? button : this.formatBtnEl ?? button;
+    const typing = this.composer.hasFocus;
+    this.attachSheet?.close();
+    this.attachAnchor = anchor;
+    anchor.toggleClass("wrot-toolbar-active", true);
+    this.attachSheet = openAttachSheet({
+      anchor,
+      form,
+      container: this.contentEl,
+      keepsFocus: () => this.composer.hasFocus,
+      onPick: (source) => this.pickFrom(source),
+      onClose: () => {
+        this.attachSheet = null;
+        this.attachAnchor = null;
+        anchor.toggleClass("wrot-toolbar-active", false);
+        // The taps leave the field focused but deaf to the keyboard, so its session is rebuilt.
+        if (typing) rebuildFocus(this.composer, this.contentEl);
+      },
+    });
+  }
+
+  /** Each row opens its picker directly: plain data means the file browser, `capture` the camera. */
+  private pickFrom(source: AttachSource): void {
+    if (source === "camera") {
+      this.pickImageFile("image/*", true);
+    } else if (source === "files") {
+      this.pickImageFile("application/octet-stream");
+    } else if (photoPlugin("pickPhotos")) {
+      void this.pickPhotos();
+    } else if (photoPlugin("showAttachSheet")) {
+      this.awaitsPhotos = true;
+      const keyboard = noteKeyboard(this.app);
+      if (keyboard) keyboard.attachSheet = null;
+      // The panel takes the keyboard's place, so the form needs the focus first.
+      if (!this.composer.hasFocus) rebuildFocus(this.composer, this.contentEl);
+      this.showPhotos();
+    } else {
+      this.pickImageFile("image/*");
+    }
+  }
+
+  /** Opens the full photo library. */
+  private async pickPhotos(): Promise<void> {
+    try {
+      const picked = await photoPlugin("pickPhotos")?.pickPhotos({
+        titles: { importing: t("view.photosLoading") },
+        dark: this.contentEl.doc.body.classList.contains("theme-dark"),
+      });
+      for (const name of picked?.failed ?? []) new Notice(t("view.notice.attachFailed", { name }));
+      if (picked?.files?.length) await this.takePhotos(picked.files);
+    } catch (e) {
+      new Notice(t("view.notice.photosFailed", { error: String(e) }));
+    }
+  }
+
+  /** Opens the photo panel, or updates it: the button to add photos has to carry their number. */
+  private showPhotos(count = 0): void {
+    const titles: Record<string, string> = { "attach-back": t("view.photosBack"), "photos-all": t("view.photosAll") };
+    if (count) titles["photos-add"] = t("view.photosAdd", { count });
+    photoPlugin("showAttachSheet")?.showAttachSheet({ kind: "photos", titles }).catch((e: unknown) => {
+      this.awaitsPhotos = false;
+      new Notice(t("view.notice.photosFailed", { error: String(e) }));
+    });
+  }
+
+  private async takePhotos(photos: PickedPhoto[]): Promise<void> {
+    this.awaitsPhotos = false;
+    // As Obsidian does for a note: the keyboard comes back in place of the panel.
+    noteKeyboard(this.app)?.setMode("none");
+    rebuildFocus(this.composer, this.contentEl);
+    // A post holds one image, so the first is taken, as with a paste.
+    const photo = photos[0];
+    if (!photo) return;
+    try {
+      this.takeImage(await readPhoto(photo));
+    } catch {
+      new Notice(t("view.notice.attachFailed", { name: photo.name }));
+    }
+  }
+
+  private takeImage(file: File): void {
+    if (isImageFile(file)) this.setPendingImage(file);
+    else new Notice(t("view.notice.attachFailed", { name: file.name }));
+  }
+
+  /**
+   * The main window gets the photo panel's events whichever web view the panel was opened from.
+   * Capturing puts these ahead of Obsidian's own listeners, which would put the photos in the open
+   * note. Photos can arrive after the panel has closed, so closing does not end the wait.
+   */
+  private listenForPhotos(): void {
+    const onPanel = (e: Event & { count?: number; files?: PickedPhoto[] }): void => {
+      if (noteKeyboard(this.app)?.attachSheet) this.awaitsPhotos = false; // a note opened it
+      if (!this.awaitsPhotos) return;
+      if (e.type === "customKeyboardPhotosChanged") this.showPhotos(e.count);
+      if (e.type !== "customKeyboardPhotos") return;
+      e.stopImmediatePropagation();
+      void this.takePhotos(e.files ?? []);
+    };
+    for (const type of ["customKeyboardPhotosChanged", "customKeyboardPhotos", "customKeyboardAttachClosed"]) {
+      window.addEventListener(type, onPanel, true);
+      this.register(() => window.removeEventListener(type, onPanel, true));
+    }
+  }
+
+  private pickImageFile(accept: string, camera = false): void {
     const input = createEl("input");
     input.type = "file";
-    input.accept = "image/png, image/gif, image/jpeg";
+    input.accept = accept;
+    input.toggleAttribute("capture", camera);
     input.multiple = false;
     input.hide();
-    activeDocument.body.appendChild(input);
+    this.contentEl.doc.body.appendChild(input);
 
     this.imageAddBtn?.toggleClass("wrot-toolbar-active", true);
     const win = this.contentEl.win;
@@ -1374,9 +1498,7 @@ export class WrotView extends ItemView {
 
     input.addEventListener("change", () => {
       const file = input.files?.[0];
-      if (file) {
-        this.setPendingImage(file);
-      }
+      if (file) this.takeImage(file);
       input.remove();
       deactivate();
     });
@@ -1386,7 +1508,7 @@ export class WrotView extends ItemView {
   private setPendingImage(file: File): void {
     this.clearPendingImage();
     this.pendingImage = file;
-    this.pendingShrink = this.plugin.settings.shrinkImages ? shrinkImage(file) : null;
+    this.pendingShrink = prepareImage(file, this.plugin.settings.shrinkImages);
     this.pendingImageUrl = URL.createObjectURL(file);
     this.renderThumbnail();
     this.updateImageAddBtnState();
@@ -1813,8 +1935,10 @@ export class WrotView extends ItemView {
 
   /** Whether menus are drawn by the OS: "Native menus" on desktop, "Native interface" on phones. */
   private usesNativeMenus(): boolean {
-    // Android tablets carry the setting too, but keep Obsidian's own menus.
-    if (Platform.isAndroidApp && !Platform.isPhone) return false;
+    // The menu's flag follows the setting alone, and stays on where Obsidian has no native
+    // interface to show: Android tablets, and Android before 12.
+    const { nativeChrome } = this.app as unknown as { nativeChrome?: { isShown?: () => boolean } | null };
+    if (Platform.isMobile && !nativeChrome?.isShown?.()) return false;
     // Not in the public typings. Read off a menu rather than the settings, which stay
     // empty until changed and default differently per platform.
     return (new Menu() as unknown as { useNativeMenu?: boolean }).useNativeMenu === true;
@@ -2440,6 +2564,9 @@ export class WrotView extends ItemView {
     const shownTime = repeatPin?.resetOn ? moment(repeatPin.resetOn, "YYYY-MM-DD") : moment(memo.time);
     const fmt = this.plugin.settings.timestampFormat || "YYYY/MM/DD HH:mm:ss";
     footer.createSpan({ cls: "wrot-timestamp", text: shownTime.format(fmt) });
+
+    // Pinned cards may come from other days.
+    if (!options.pinned) this.plugin.paintSky(card, shownTime.valueOf());
 
     const menuBtn = footer.createSpan({ cls: "wrot-menu-btn tappable" });
     setIcon(menuBtn, "ellipsis");
@@ -3092,9 +3219,11 @@ export class WrotView extends ItemView {
 
     let stopTracking: (() => void) | null = null;
     let stopFitting: (() => void) | null = null;
-    const stopListening = this.onNativeMenuClose(menu, () => {
-      trigger.toggleClass("wrot-toolbar-active", this.schedulePickerAnchor === trigger);
-    });
+    // A calendar or the attach sheet opened from the menu is up by the time it closes, and keeps the light.
+    const dim = () => {
+      trigger.toggleClass("wrot-toolbar-active", this.schedulePickerAnchor === trigger || this.attachAnchor === trigger);
+    };
+    const stopListening = this.onNativeMenuClose(menu, dim);
 
     menu.onHide(() => {
       stopListening();
@@ -3104,8 +3233,7 @@ export class WrotView extends ItemView {
       stopFitting = null;
       // On mobile an older menu finishes closing late; only the current menu clears the trigger's light.
       if (this.currentMenu === menu) {
-        // A calendar opened from the menu is up by now and keeps the light.
-        trigger.toggleClass("wrot-toolbar-active", this.schedulePickerAnchor === trigger);
+        dim();
         this.currentMenu = null;
         onHide?.();
       }

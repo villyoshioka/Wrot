@@ -45,7 +45,7 @@ Posts are saved straight into your daily notes, so Obsidian's search, links, and
 - **Image attachments**  
   Paste from the clipboard, drag and drop, or pick a file with the attachment button. Before posting, you can check or remove attachments from their thumbnails.
 - **Appearance**  
-  Colors follow Obsidian's theme, and you can also set your own for light and dark mode. The post button's icon and label can be changed too.
+  Colors follow Obsidian's theme, and you can also set your own for light and dark mode. The post button's icon and label can be changed too. You can also show a gradient at the bottom of each post that changes color with the movement of the sun ([learn more](https://github.com/villyoshioka/Wrot/blob/main/docs/en/daylight-gradient.md)).
 
 ---
 

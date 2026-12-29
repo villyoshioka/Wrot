@@ -52,6 +52,13 @@ const it = {
   "settings.option.submitGradientMode.auto": "Automatico",
   "settings.option.submitGradientMode.light": "Più chiaro",
   "settings.option.submitGradientMode.dark": "Più scuro",
+  "settings.item.skyColors.name": "Sfumatura della luce del giorno",
+  "settings.item.skyColors.desc": "Colora la parte bassa di ogni post in base alla posizione del sole nel momento in cui è stato scritto. \nSono esclusi i post fissati e quelli con il colore di sfondo cambiato da una regola dei tag.",
+  "settings.item.skyPlace.name": "Latitudine e longitudine",
+  "settings.item.skyPlace.desc": "Servono a calcolare alba e tramonto. \nSe vuoto, si usa il fuso orario del dispositivo.",
+  "settings.item.skyPlace.times": "Oggi: alba {rise}, tramonto {set}",
+  "settings.item.skyPlace.noTimes": "Oggi qui il sole non sorge e tramonta.",
+  "settings.item.skyPlace.invalid": "Latitudine e longitudine non riconosciute.",
   "settings.item.inputPlaceholder.name": "Testo segnaposto",
   "settings.item.inputPlaceholder.desc": "Lascia vuoto per non mostrare alcun testo.",
 
@@ -208,6 +215,16 @@ const it = {
   "view.notice.searchPluginNotFound": "Il plugin principale «Ricerca» non è attivo.",
 
   "view.image.removeAria": "Rimuovi immagine",
+  "view.attachSheet": "Allega",
+  "view.photos": "Foto",
+  "view.camera": "Fotocamera",
+  "view.files": "File",
+  "view.photosLoading": "Caricamento",
+  "view.photosBack": "Indietro",
+  "view.photosAll": "Tutte le foto",
+  "view.photosAdd": "Aggiungi ({count})",
+  "view.notice.attachFailed": "Impossibile allegare {name}",
+  "view.notice.photosFailed": "Impossibile aprire le foto ({error})",
   "view.quote.removeAria": "Rimuovi citazione",
 
   // Placeholder body of a quote card whose original post is gone.

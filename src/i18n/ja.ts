@@ -51,6 +51,13 @@ const ja = {
   "settings.option.submitGradientMode.auto": "自動",
   "settings.option.submitGradientMode.light": "明るく",
   "settings.option.submitGradientMode.dark": "暗く",
+  "settings.item.skyColors.name": "日の長さのグラデーション",
+  "settings.item.skyColors.desc": "オンにすると、投稿した時刻の太陽の位置に合わせた色が、投稿の下側に付きます。\nピン留めした投稿と、タグルールで背景色を変えた投稿は対象外です。",
+  "settings.item.skyPlace.name": "緯度・経度",
+  "settings.item.skyPlace.desc": "日の出と日の入りの計算に使います。\n空欄の場合は、端末のタイムゾーンを適用します。",
+  "settings.item.skyPlace.times": "今日の日の出 {rise} ／ 日の入り {set}",
+  "settings.item.skyPlace.noTimes": "この場所では、今日の日の出と日の入りがそろいません。",
+  "settings.item.skyPlace.invalid": "緯度と経度を読み取れません。",
   "settings.item.inputPlaceholder.name": "投稿フォームの空欄メッセージ",
   "settings.item.inputPlaceholder.desc": "空欄にすると非表示になります。",
 
@@ -206,6 +213,16 @@ const ja = {
   "view.notice.searchPluginNotFound": "検索プラグインが見つかりません",
 
   "view.image.removeAria": "画像を削除",
+  "view.attachSheet": "添付",
+  "view.photos": "写真",
+  "view.camera": "カメラ",
+  "view.files": "ファイル",
+  "view.photosLoading": "読み込み中",
+  "view.photosBack": "戻る",
+  "view.photosAll": "すべての写真",
+  "view.photosAdd": "{count} 件を追加",
+  "view.notice.attachFailed": "{name} を添付できませんでした",
+  "view.notice.photosFailed": "写真を開けませんでした ({error})",
   "view.quote.removeAria": "引用を外す",
 
   // Placeholder body of a quote card whose original post is gone.

@@ -139,13 +139,14 @@ function checkboxStatesOf(memo: Memo): boolean[] {
 }
 
 // Position only means anything while every memo of the file is mounted.
-function applySnapshot(scope: HTMLElement, snap: WrViewSnapshot): void {
+function applySnapshot(plugin: WrotPlugin, scope: HTMLElement, snap: WrViewSnapshot): void {
   const blocks = scopedWrBlocks(scope);
   if (blocks.length !== snap.memos.length) return;
   blocks.forEach((block, i) => {
     stampWrBlockLocation(block, snap.sourcePath, snap.memos[i].lineStart);
     applyBlockIdClass(block, snap.memos[i]);
     applyChecksLock(block, snap.locked[i]);
+    plugin.paintSky(block, Date.parse(snap.memos[i].time));
     const states = snap.states[i];
     const boxes = Array.from(block.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
     if (boxes.length !== states.length) return;
@@ -156,13 +157,13 @@ function applySnapshot(scope: HTMLElement, snap: WrViewSnapshot): void {
 }
 
 // Repair lands pre-paint; only childList is observed, so the attribute-only repair can't re-trigger it.
-function watchRecycling(scope: HTMLElement, snap: WrViewSnapshot): void {
-  applySnapshot(scope, snap);
+function watchRecycling(plugin: WrotPlugin, scope: HTMLElement, snap: WrViewSnapshot): void {
+  applySnapshot(plugin, scope, snap);
 
   const deadline = Date.now() + RECYCLE_WATCH_MAX_MS;
   let idleTimer = 0;
   const observer = new MutationObserver(() => {
-    applySnapshot(scope, snap);
+    applySnapshot(plugin, scope, snap);
     window.clearTimeout(idleTimer);
     if (Date.now() >= deadline) {
       observer.disconnect();
@@ -184,7 +185,7 @@ async function repairReadingViewsFor(plugin: WrotPlugin, file: TFile): Promise<v
   } catch {
     return;
   }
-  for (const scope of readingViewScopesFor(plugin, file)) watchRecycling(scope, snap);
+  for (const scope of readingViewScopesFor(plugin, file)) watchRecycling(plugin, scope, snap);
 }
 
 function readingViewScopesFor(plugin: WrotPlugin, file: TFile): HTMLElement[] {
@@ -238,6 +239,7 @@ async function applyBlockIdClasses(el: HTMLElement, plugin: WrotPlugin, sourcePa
 
     applyBlockIdClass(block, memo);
     applyChecksLock(block, plugin.isRepeatLocked(file.path, memo.time));
+    plugin.paintSky(block, Date.parse(memo.time));
   }
 }
 
@@ -703,7 +705,7 @@ async function toggleCheckboxForBlock(
   ).indexOf(cb);
   const states = snap.states[blockIdx];
   if (boxIdx >= 0 && boxIdx < states.length) states[boxIdx] = !states[boxIdx];
-  watchRecycling(scope, snap);
+  watchRecycling(plugin, scope, snap);
 }
 
 function sortedMemosOf(content: string): Memo[] {

@@ -51,6 +51,13 @@ const es = {
   "settings.option.submitGradientMode.auto": "Automático",
   "settings.option.submitGradientMode.light": "Más claro",
   "settings.option.submitGradientMode.dark": "Más oscuro",
+  "settings.item.skyColors.name": "Degradado de la luz del día",
+  "settings.item.skyColors.desc": "Colorea la parte inferior de cada publicación según la posición del sol en el momento en que se escribió. \nNo se aplica a las fijadas ni a las que tienen el color de fondo cambiado por una regla de etiquetas.",
+  "settings.item.skyPlace.name": "Latitud y longitud",
+  "settings.item.skyPlace.desc": "Se usan para calcular la salida y la puesta del sol. \nSi se deja vacío, se usa la zona horaria del dispositivo.",
+  "settings.item.skyPlace.times": "Hoy: amanecer {rise}, atardecer {set}",
+  "settings.item.skyPlace.noTimes": "Hoy el sol no sale y se pone en este lugar.",
+  "settings.item.skyPlace.invalid": "No se reconocen la latitud y la longitud.",
   "settings.item.inputPlaceholder.name": "Texto del campo vacío",
   "settings.item.inputPlaceholder.desc": "Si se deja en blanco, no se mostrará nada.",
 
@@ -206,6 +213,16 @@ const es = {
     "El plugin principal «Búsqueda» no está activado.",
 
   "view.image.removeAria": "Eliminar imagen",
+  "view.attachSheet": "Adjuntar",
+  "view.photos": "Fotos",
+  "view.camera": "Cámara",
+  "view.files": "Archivos",
+  "view.photosLoading": "Cargando",
+  "view.photosBack": "Atrás",
+  "view.photosAll": "Todas las fotos",
+  "view.photosAdd": "Añadir ({count})",
+  "view.notice.attachFailed": "No se pudo adjuntar {name}",
+  "view.notice.photosFailed": "No se pudieron abrir tus fotos ({error})",
   "view.quote.removeAria": "Eliminar cita",
 
   // Placeholder body of a quote card whose original post is gone.

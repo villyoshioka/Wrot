@@ -22,7 +22,8 @@ import { OGPCache } from "./utils/ogpCache";
 import { GraphTagInjector } from "./utils/graphTags";
 import { jumpToPostInNote, reapplyQuoteCardRules } from "./utils/quoteCard";
 import { mergeRecentTags } from "./utils/tagSuggest";
-import { ATTACHMENT_EXT_RE, matchTags, normalizeTag, renamedTag, stripRuleClasses, tagPattern } from "./utils/patterns";
+import { ATTACHMENT_EXT_RE, matchTags, normalizeTag, renamedTag, ruleClassOf, stripRuleClasses, tagPattern } from "./utils/patterns";
+import { parsePlace, placeOfTimeZone, skyGradient } from "./utils/sky";
 import { blendColor, codeLightness, darkenColor, readDiagramTheme, readThemeColor, readThemeHighlightColors, validHex } from "./utils/color";
 import { boostSelectors, WrStyleSheet } from "./styles/styleInjector";
 import { buildPaletteCss } from "./styles/paletteCss";
@@ -58,6 +59,9 @@ export default class WrotPlugin extends Plugin {
   private tagRuleSheet = new WrStyleSheet("wrot-tag-rule-override");
   private fontSheet = new WrStyleSheet("wrot-font-override");
   private popoutDocs = new Set<Document>();
+  private cardColors: { bg: string; muted: string } | null = null;
+  // Skies already worked out, by the time of the post: a note asks for all of its own on every keystroke.
+  private skies = new Map<number, string>();
   // Guards against the MathJax-ready callback re-rendering through an already
   // unregistered postProcessor (stripping wr decorations) after the plugin is disabled.
   private unloading = false;
@@ -130,6 +134,14 @@ export default class WrotPlugin extends Plugin {
       this.applySubmitGradient();
       this.applyCalendarDayShape();
       this.applyBgColor();
+      // A phone's native sidebar is put in a document of its own, or in a new one, without any
+      // workspace event, and it may hold nothing but notes with posts in them.
+      const { leftSplit, rightSplit } = this.app.workspace;
+      for (const side of [leftSplit, rightSplit]) {
+        // containerEl is not in the public typings.
+        const { containerEl } = side as unknown as { containerEl?: HTMLElement };
+        if (containerEl) this.register(containerEl.onWindowMigrated(() => this.syncStyleDocs()));
+      }
       // eslint-disable-next-line @typescript-eslint/no-floating-promises -- fire-and-forget; failure leaves pins and rules empty, which every reader tolerates
       this.startDeferredWork();
     });
@@ -191,27 +203,22 @@ export default class WrotPlugin extends Plugin {
       if (this.unloading) return;
       upgradeMathFallbacks();
       this.forEachView((view) => view.composer?.redraw());
-      this.app.workspace.iterateAllLeaves((leaf) => {
-        const view = leaf.view;
-        if (!(view instanceof MarkdownView)) return;
-        const cm = (view.editor as { cm?: { dispatch?: (tr: { effects: unknown }) => void } })?.cm;
-        if (cm?.dispatch) {
-          try {
-            cm.dispatch({ effects: vaultFilesChanged.of(null) });
-          // eslint-disable-next-line no-empty -- intentional no-op
-          } catch {}
-        }
-      });
+      this.redrawNotes(vaultFilesChanged);
     }, 100);
   }
 
   refreshAttachmentDecorations(): void {
+    this.redrawNotes(vaultFilesChanged, true);
+  }
+
+  /** Redraws the posts in every open note; `rerender` also redraws the ones in Reading view. */
+  private redrawNotes(effect: typeof vaultFilesChanged, rerender = false): void {
     this.app.workspace.iterateAllLeaves((leaf) => {
       const view = leaf.view;
       if (!(view instanceof MarkdownView)) return;
 
       const previewMode = (view as { previewMode?: { rerender?: (full: boolean) => void } }).previewMode;
-      if (previewMode?.rerender) {
+      if (rerender && previewMode?.rerender) {
         try {
           previewMode.rerender(true);
         // eslint-disable-next-line no-empty -- intentional no-op
@@ -221,7 +228,7 @@ export default class WrotPlugin extends Plugin {
       const cm = (view.editor as { cm?: { dispatch?: (tr: { effects: unknown }) => void } })?.cm;
       if (cm?.dispatch) {
         try {
-          cm.dispatch({ effects: vaultFilesChanged.of(null) });
+          cm.dispatch({ effects: effect.of(null) });
         // eslint-disable-next-line no-empty -- intentional no-op
         } catch {}
       }
@@ -261,37 +268,108 @@ export default class WrotPlugin extends Plugin {
     }
   }
 
+  // Theme values are read here, not from activeDocument: a phone sidebar is its own document and
+  // still has the previous theme when "css-change" fires.
+  get mainDoc(): Document {
+    return this.app.workspace.rootSplit.doc;
+  }
+
   // Only the active mode's theme values are readable; the other mode falls back to FIXED_PALETTE.
   paletteColor(key: PaletteKey): string {
     const picked = validHex(this.settings[key], "");
     if (picked) return picked;
-    const isDark = activeDocument.body.classList.contains("theme-dark");
-    const text = key.endsWith("Dark") === isDark ? readThemeColor(activeDocument, "--text-normal") : null;
+    const isDark = this.mainDoc.body.classList.contains("theme-dark");
+    const text = key.endsWith("Dark") === isDark ? readThemeColor(this.mainDoc, "--text-normal") : null;
     if (!text) return FIXED_PALETTE[key];
     if (key.startsWith("text")) return darkenColor(text, 12);
     const pane = readThemeColor(
-      activeDocument,
+      this.mainDoc,
       this.settings.viewPlacement === "main" ? "--background-primary" : "--background-secondary"
     );
     return pane ? blendColor(pane, text, 0.07) : FIXED_PALETTE[key];
   }
 
+  /** The background and text of an ordinary post in the active mode; a tag rule without its own follows them. */
+  postColors(): { bg: string; text: string } {
+    const isDark = this.mainDoc.body.classList.contains("theme-dark");
+    return {
+      bg: this.paletteColor(isDark ? "bgColorDark" : "bgColorLight"),
+      text: this.paletteColor(isDark ? "textColorDark" : "textColorLight"),
+    };
+  }
+
+  /** Whether a color is what an ordinary post has, or had before 3.5.0, in either mode. */
+  isPostColor(kind: "bg" | "text", color: string): boolean {
+    return ([`${kind}ColorLight`, `${kind}ColorDark`] as const).some(
+      (key) => color === this.paletteColor(key) || color === FIXED_PALETTE[key]
+    );
+  }
+
   applyBgColor(): void {
-    const isDark = activeDocument.body.classList.contains("theme-dark");
-    const bgColor = this.paletteColor(isDark ? "bgColorDark" : "bgColorLight");
-    const textColor = this.paletteColor(isDark ? "textColorDark" : "textColorLight");
+    const isDark = this.mainDoc.body.classList.contains("theme-dark");
+    const { bg: bgColor, text: textColor } = this.postColors();
+    const mutedColor = blendColor(textColor, bgColor, 0.45);
     const css = buildPaletteCss({
       bgColor,
       hoverColor: darkenColor(bgColor, 10),
       textColor,
-      mutedColor: blendColor(textColor, bgColor, 0.45),
+      mutedColor,
       faintColor: blendColor(textColor, bgColor, 0.6),
       unresolvedLinkColor: blendColor(textColor, bgColor, 0.3),
       codeLightness: codeLightness(textColor, bgColor),
-      highlightTheme: readThemeHighlightColors(activeDocument, isDark),
-      diagramTheme: readDiagramTheme(activeDocument),
+      highlightTheme: readThemeHighlightColors(this.mainDoc, isDark),
+      diagramTheme: readDiagramTheme(this.mainDoc),
     });
     this.bgSheet.apply(boostSelectors(css, 2), this.styleDocs());
+    const old = this.cardColors;
+    if (old?.bg === bgColor && old.muted === mutedColor) return;
+    this.cardColors = { bg: bgColor, muted: mutedColor };
+    if (this.settings.skyColors) this.repaintSky(old !== null);
+  }
+
+  /**
+   * The sky of the moment a post was written, as a background image; null while that is off, and
+   * for a post whose tag rule gives it a background of its own.
+   */
+  skyOf(postedAt: number, ruleClass?: string | null): string | null {
+    // Before the layout is ready there are no colors yet; applyBgColor repaints once it has them.
+    if (!this.settings.skyColors || !this.cardColors || isNaN(postedAt)) return null;
+    const ruleBg = ruleClass && this.ruleOfClass(ruleClass)?.bgColor;
+    if (ruleBg && ruleBg !== this.cardColors.bg) return null;
+    let sky = this.skies.get(postedAt);
+    if (!sky) {
+      const { bg, muted } = this.cardColors;
+      sky = skyGradient(postedAt, parsePlace(this.settings.skyPlace) ?? placeOfTimeZone(), bg, muted);
+      this.skies.set(postedAt, sky);
+    }
+    return sky;
+  }
+
+  /** Paints a post, in the timeline or in Reading view, with its sky. */
+  paintSky(el: HTMLElement, postedAt: number): void {
+    el.setAttr("data-wrot-posted", postedAt);
+    const sky = this.skyOf(postedAt, ruleClassOf(el));
+    el.toggleClass("wrot-sky", sky !== null);
+    if (sky) el.style.setProperty("background-image", sky);
+    else el.style.removeProperty("background-image");
+  }
+
+  private repaintDrawnSkies(): void {
+    for (const doc of this.styleDocs()) {
+      doc.querySelectorAll<HTMLElement>("[data-wrot-posted]").forEach((el) => {
+        this.paintSky(el, Number(el.getAttr("data-wrot-posted")));
+      });
+    }
+  }
+
+  /**
+   * Repaints every sky after its setting or the colors change. Reading view keeps parts of a note
+   * out of the page, so it is drawn again.
+   */
+  repaintSky(rerender = true): void {
+    this.skies.clear();
+    this.repaintDrawnSkies();
+    this.redrawNotes(tagRulesChanged, rerender);
   }
 
   findTagColorRule(memoTags: string[]): TagColorRule | null {
@@ -350,11 +428,13 @@ export default class WrotPlugin extends Plugin {
     return this.ruleClassFor(content.match(tagPattern()) ?? []);
   }
 
-  getRuleAccentColor(ruleClass: string): string | null {
+  private ruleOfClass(ruleClass: string): TagColorRule | undefined {
     const m = ruleClass.match(/^wrot-tag-rule-(\d+)$/);
-    if (!m) return null;
-    const idx = parseInt(m[1], 10);
-    const rule = this.settings.tagColorRules?.[idx];
+    return m ? this.settings.tagColorRules?.[parseInt(m[1], 10)] : undefined;
+  }
+
+  getRuleAccentColor(ruleClass: string): string | null {
+    const rule = this.ruleOfClass(ruleClass);
     if (!rule) return null;
     const hexRe = /^#[0-9a-fA-F]{6}$/;
     if (rule.accentColor && hexRe.test(rule.accentColor)) return rule.accentColor;
@@ -396,8 +476,10 @@ export default class WrotPlugin extends Plugin {
     const rules = this.settings.tagColorRules || [];
     if (rules.length === 0) return;
 
-    const isDark = activeDocument.body.classList.contains("theme-dark");
-    const css = buildTagRuleCss(rules, readThemeHighlightColors(activeDocument, isDark), readDiagramTheme(activeDocument));
+    const isDark = this.mainDoc.body.classList.contains("theme-dark");
+    const { bg, text } = this.postColors();
+    const colored = rules.map((r) => ({ ...r, bgColor: r.bgColor || bg, textColor: r.textColor || text }));
+    const css = buildTagRuleCss(colored, readThemeHighlightColors(this.mainDoc, isDark), readDiagramTheme(this.mainDoc));
     if (css.length === 0) return;
 
     this.tagRuleSheet.apply(boostSelectors(css, 4), this.styleDocs());
@@ -448,17 +530,8 @@ export default class WrotPlugin extends Plugin {
     this.refreshViews();
     this.refreshReadingViews();
     reapplyQuoteCardRules(this.styleDocs(), (content) => this.getTagRuleClassForContent(content));
-    this.app.workspace.iterateAllLeaves((leaf) => {
-      const view = leaf.view;
-      if (!(view instanceof MarkdownView)) return;
-      const cm = (view.editor as { cm?: { dispatch?: (tr: { effects: unknown }) => void } })?.cm;
-      if (cm?.dispatch) {
-        try {
-          cm.dispatch({ effects: tagRulesChanged.of(null) });
-        // eslint-disable-next-line no-empty -- intentional no-op
-        } catch {}
-      }
-    });
+    this.redrawNotes(tagRulesChanged);
+    this.repaintDrawnSkies();
   }
 
   /** Runs `fn` against every open Wrot view, in the main window and any popout. */
@@ -613,6 +686,7 @@ export default class WrotPlugin extends Plugin {
    */
   async relocateView(): Promise<void> {
     this.applyBgColor();
+    this.applyTagColorRules();
     const { workspace } = this.app;
     const old = workspace.getLeavesOfType(VIEW_TYPE_WROT);
     const leaf = this.createLeaf();
@@ -627,6 +701,22 @@ export default class WrotPlugin extends Plugin {
   }
 
   /**
+   * Before 3.10.0 a rule stored the ordinary colors of the moment it was added. Where both are
+   * still those, they were never picked: blank them, so that the rule follows light and dark. Once
+   * per mode, as a theme's colors can only be read in the mode that is active.
+   */
+  private async releaseUnchangedRuleColors(): Promise<void> {
+    const { tagColorRules: rules, ruleColorsReleased: done } = this.settings;
+    const mode = this.mainDoc.body.classList.contains("theme-dark") ? "dark" : "light";
+    if (rules.length === 0 || done.includes(mode)) return;
+    const unchanged = rules.filter((r) => this.isPostColor("bg", r.bgColor) && this.isPostColor("text", r.textColor));
+    for (const rule of unchanged) rule.bgColor = rule.textColor = "";
+    if (unchanged.length > 0) await this.saveTagRules();
+    this.settings.ruleColorsReleased = [...done, mode];
+    await this.saveSettings();
+  }
+
+  /**
    * Everything that waits for layout, in the order it has to happen.
    *
    * Pins and tag rules come off disk first: the settings tab enumerates the rules the moment
@@ -637,6 +727,7 @@ export default class WrotPlugin extends Plugin {
    */
   private async startDeferredWork(): Promise<void> {
     await this.deferredState;
+    await this.releaseUnchangedRuleColors();
     const settingTab = new WrotSettingTab(this.app, this);
     const redrawTagRules = () => {
       this.applyTagColorRules();

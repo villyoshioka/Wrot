@@ -58,7 +58,7 @@ function oklab(hex: string): [number, number, number] {
 }
 
 /** The sRGB hex for OKLab coordinates, channels clipped into gamut. */
-function oklabToHex(L: number, a: number, b: number): string {
+export function oklabToHex(L: number, a: number, b: number): string {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
@@ -74,7 +74,7 @@ function oklabToHex(L: number, a: number, b: number): string {
 }
 
 /** OKLab perceptual lightness of a color, 0 (black) to 1 (white). */
-function oklabLightness(hex: string): number {
+export function oklabLightness(hex: string): number {
   return oklab(hex)[0];
 }
 

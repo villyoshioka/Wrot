@@ -28,7 +28,11 @@ Enter the name of the tag whose color you want to change. The leading `#` is opt
 
 ### Base Colors (Background and Text)
 
-Set the **background color** of the post card and the **text color** of the body. Both are required.
+Set the **background color** of the post card and the **text color** of the body.
+
+- If you don't set a background color, the rule uses the same background as ordinary posts and changes with light and dark mode. The text color changes with it unless you've set one.
+- If you set a background color, the background and text colors stay the same in both light and dark mode.
+- The reset button returns each color to how it was before you set it.
 
 ---
 

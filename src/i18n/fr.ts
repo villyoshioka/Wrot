@@ -52,6 +52,13 @@ const fr = {
   "settings.option.submitGradientMode.auto": "Automatique",
   "settings.option.submitGradientMode.light": "Plus clair",
   "settings.option.submitGradientMode.dark": "Plus sombre",
+  "settings.item.skyColors.name": "Dégradé de la lumière du jour",
+  "settings.item.skyColors.desc": "Colore le bas de chaque post selon la position du soleil au moment où il a été écrit. \nLes posts épinglés et ceux dont une règle de tag change la couleur d'arrière-plan ne sont pas concernés.",
+  "settings.item.skyPlace.name": "Latitude et longitude",
+  "settings.item.skyPlace.desc": "Servent à calculer le lever et le coucher du soleil. \nSi le champ est vide, le fuseau horaire de l'appareil est utilisé.",
+  "settings.item.skyPlace.times": "Aujourd'hui : lever {rise}, coucher {set}",
+  "settings.item.skyPlace.noTimes": "Ici, le soleil ne se lève et ne se couche pas aujourd'hui.",
+  "settings.item.skyPlace.invalid": "Latitude et longitude non reconnues.",
   "settings.item.inputPlaceholder.name": "Texte indicatif",
   "settings.item.inputPlaceholder.desc": "Laissez vide pour ne rien afficher.",
 
@@ -205,6 +212,16 @@ const fr = {
   "view.notice.searchPluginNotFound": "Le plugin principal « Recherche » n'est pas activé.",
 
   "view.image.removeAria": "Supprimer l'image",
+  "view.attachSheet": "Joindre",
+  "view.photos": "Photos",
+  "view.camera": "Appareil photo",
+  "view.files": "Fichiers",
+  "view.photosLoading": "Chargement",
+  "view.photosBack": "Retour",
+  "view.photosAll": "Toutes les photos",
+  "view.photosAdd": "Ajouter ({count})",
+  "view.notice.attachFailed": "Impossible de joindre {name}",
+  "view.notice.photosFailed": "Impossible d'ouvrir vos photos ({error})",
   "view.quote.removeAria": "Supprimer la citation",
 
   // Placeholder body of a quote card whose original post is gone.

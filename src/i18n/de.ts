@@ -51,6 +51,13 @@ const de = {
   "settings.option.submitGradientMode.auto": "Automatisch",
   "settings.option.submitGradientMode.light": "Heller",
   "settings.option.submitGradientMode.dark": "Dunkler",
+  "settings.item.skyColors.name": "Tageslicht-Farbverlauf",
+  "settings.item.skyColors.desc": "Färbt den unteren Rand jedes Beitrags nach dem Stand der Sonne zur Zeit des Schreibens. \nAngepinnte Beiträge und solche, deren Hintergrundfarbe eine Tag-Regel ändert, bleiben unverändert.",
+  "settings.item.skyPlace.name": "Breiten- und Längengrad",
+  "settings.item.skyPlace.desc": "Wird zur Berechnung von Sonnenauf- und -untergang verwendet. \nOhne Angabe gilt die Zeitzone des Geräts.",
+  "settings.item.skyPlace.times": "Heute: Sonnenaufgang {rise}, Sonnenuntergang {set}",
+  "settings.item.skyPlace.noTimes": "Hier geht die Sonne heute nicht sowohl auf als auch unter.",
+  "settings.item.skyPlace.invalid": "Breiten- und Längengrad nicht erkannt.",
   "settings.item.inputPlaceholder.name": "Platzhaltertext des Eingabefelds",
   "settings.item.inputPlaceholder.desc": "Leer lassen, um den Hinweistext auszublenden.",
 
@@ -199,6 +206,16 @@ const de = {
   "view.notice.searchPluginNotFound": "Das Kern-Plugin „Suche“ ist nicht aktiviert.",
 
   "view.image.removeAria": "Bild entfernen",
+  "view.attachSheet": "Anhängen",
+  "view.photos": "Fotos",
+  "view.camera": "Kamera",
+  "view.files": "Dateien",
+  "view.photosLoading": "Wird geladen",
+  "view.photosBack": "Zurück",
+  "view.photosAll": "Alle Fotos",
+  "view.photosAdd": "{count} hinzufügen",
+  "view.notice.attachFailed": "{name} konnte nicht angehängt werden",
+  "view.notice.photosFailed": "Fotos konnten nicht geöffnet werden ({error})",
   "view.quote.removeAria": "Zitat entfernen",
 
   // Placeholder body of a quote card whose original post is gone.

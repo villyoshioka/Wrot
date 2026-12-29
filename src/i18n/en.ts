@@ -51,6 +51,13 @@ const en = {
   "settings.option.submitGradientMode.auto": "Auto",
   "settings.option.submitGradientMode.light": "Lighter",
   "settings.option.submitGradientMode.dark": "Darker",
+  "settings.item.skyColors.name": "Daylight gradient",
+  "settings.item.skyColors.desc": "Colors the bottom of each post according to the position of the sun when it was written. \nPinned posts and posts whose background color is changed by a tag rule are left as they are.",
+  "settings.item.skyPlace.name": "Latitude and longitude",
+  "settings.item.skyPlace.desc": "Used to work out sunrise and sunset. \nIf blank, your device's time zone is used.",
+  "settings.item.skyPlace.times": "Today: sunrise {rise}, sunset {set}",
+  "settings.item.skyPlace.noTimes": "The sun doesn't both rise and set here today.",
+  "settings.item.skyPlace.invalid": "Couldn't read this as a latitude and longitude.",
   "settings.item.inputPlaceholder.name": "Post form placeholder text",
   "settings.item.inputPlaceholder.desc": "Leave blank to hide.",
 
@@ -204,6 +211,16 @@ const en = {
   "view.notice.searchPluginNotFound": "The core Search plugin is not enabled.",
 
   "view.image.removeAria": "Remove image",
+  "view.attachSheet": "Attach",
+  "view.photos": "Photos",
+  "view.camera": "Camera",
+  "view.files": "Files",
+  "view.photosLoading": "Loading",
+  "view.photosBack": "Back",
+  "view.photosAll": "All photos",
+  "view.photosAdd": "Add {count}",
+  "view.notice.attachFailed": "Couldn't attach {name}",
+  "view.notice.photosFailed": "Couldn't open your photos ({error})",
   "view.quote.removeAria": "Remove quote",
 
   // Placeholder body of a quote card whose original post is gone.

@@ -8,6 +8,7 @@ const enGB = {
   "settings.item.textColorLight.name": "Text colour (light mode)",
   "settings.item.bgColorDark.name": "Background colour (dark mode)",
   "settings.item.textColorDark.name": "Text colour (dark mode)",
+  "settings.item.skyColors.desc": "Colours the bottom of each post according to the position of the sun when it was written. \nPinned posts and posts whose background colour is changed by a tag rule are left as they are.",
   "settings.item.tagColorRules.desc": "Customise colours, tag integration, and more per tag. \nFor colours, the first tag in the post takes priority.",
   "settings.tagRule.bg.name": "Background colour",
   "settings.tagRule.fg.name": "Text colour",

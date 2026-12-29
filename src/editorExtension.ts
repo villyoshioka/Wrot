@@ -718,7 +718,19 @@ function buildDecorations(
       }
 
       const closeLine = doc.line(block.endLn);
-      builder.add(closeLine.from, closeLine.from, makeLineDeco([wrLine, memoRule, block.blockId ? `wrot-block-id-${block.blockId}` : null]));
+      const sky = isSourceMode || !memoTime ? null : plugin.skyOf(Date.parse(memoTime), block.ruleClass);
+      const closeClasses = [wrLine, memoRule, block.blockId ? `wrot-block-id-${block.blockId}` : null];
+      const hasMedia = block.hasQuoteMarker || block.urlTexts.length > 0 || embedImages.length > 0;
+      builder.add(
+        closeLine.from,
+        closeLine.from,
+        sky
+          ? Decoration.line({
+              class: [...closeClasses, "wrot-sky", hasMedia ? "wrot-sky-media" : null].filter(Boolean).join(" "),
+              attributes: { style: `background-image: ${sky}` },
+            })
+          : makeLineDeco(closeClasses)
+      );
 
       const endLine = doc.line(block.endLn);
 

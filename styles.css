@@ -499,6 +499,74 @@ body .wrot-link-popover-item-folder {
   font-size: var(--wrot-font-text);
 }
 
+/* The image button's menu on iPhone and iPad, hung under the form. */
+.wrot-attach-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 49;
+  outline: none;
+}
+
+.wrot-attach-sheet {
+  position: absolute;
+  z-index: 50;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: min(200px, 100% - 24px);
+  max-width: calc(100% - 24px);
+  overflow-y: auto;
+  padding: var(--size-4-2);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-l);
+  transform-origin: top left;
+  animation: wrot-attach-pop 0.15s ease-out;
+}
+
+.wrot-attach-title {
+  padding: 0 var(--size-4-3) var(--size-4-2);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+}
+
+@keyframes wrot-attach-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.wrot-attach-row {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+
+.wrot-attach-row:active {
+  background: var(--background-modifier-hover);
+}
+
+.wrot-attach-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Rebuilds the iOS input session after a forced IME commit (refocusing the textarea loses the caret); must look editable or the keyboard closes. */
 .workspace-leaf-content[data-type="wrot-view"] .wrot-focus-bounce {
   position: fixed;
@@ -2246,6 +2314,20 @@ body pre.language-wr .copy-code-button:not(#x) {
 /* wrot-rv-rich-tail is set in postProcessor; a :has() selector here triggered the performance warning. */
 body pre.language-wr.wrot-rv-rich-tail:not(#x) {
   padding-bottom: 12px;
+}
+
+/* The gradient at the bottom edge gets room of its own, so it never lies behind the text or a URL card.
+   In Live Preview the closing fence line already gives most of it, unless a widget fills that line. */
+body pre.language-wr.wrot-sky:not(#x) {
+  padding-bottom: calc(var(--wrot-font-text, 14px) * 2.16 + 6px);
+}
+
+body .wrot-codeblock-line.HyperMD-codeblock-end.wrot-sky:not(#x) {
+  padding-bottom: max(0px, calc(var(--wrot-font-text, 14px) * 2.16 + 6px - 1.5em));
+}
+
+body .wrot-codeblock-line.HyperMD-codeblock-end.wrot-sky-media:not(#x) {
+  padding-bottom: calc(var(--wrot-font-text, 14px) * 2.16 - 12px);
 }
 
 /* URL & rich preview */

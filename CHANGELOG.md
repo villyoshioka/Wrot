@@ -1,5 +1,28 @@
 # Release Notes
 
+## 3.10.0 - 2026-12-29
+
+### Updates
+
+- Updated dependencies
+
+### New Features
+
+- Added a gradient at the bottom of each post that changes color with the movement of the sun (turn on "Daylight gradient" in the settings)
+
+### Improvements
+
+- Replaced the image picker menu on iPhone and iPad with Wrot's own, which no longer closes the keyboard when it opens
+- Added reset buttons for the background and text colors of tag rules
+
+### Bug Fixes
+
+- Fixed Wrot sometimes keeping the previous theme's colors after switching themes on phones
+- Fixed tag rules whose background color hasn't been changed not following light and dark mode
+- Fixed post colors no longer following the theme after being reset in the settings
+
+---
+
 ## 3.9.0 - 2026-12-24
 
 ### Important Changes
